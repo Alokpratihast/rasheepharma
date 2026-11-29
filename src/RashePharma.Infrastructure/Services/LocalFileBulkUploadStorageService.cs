@@ -177,7 +177,10 @@ public sealed class LocalFileBulkUploadStorageService : IBulkUploadStorageServic
             }
 
             if (new FileInfo(temporary).Length != expectedFileSize ||
-                !await HasAllowedSignatureAsync(temporary, cancellationToken))
+                !await HasAllowedSignatureAsync(
+                    temporary,
+                    cancellationToken,
+                    Path.GetExtension(blobName)))
                 return false;
 
             File.Move(temporary, destination, overwrite: true);
@@ -269,9 +272,12 @@ public sealed class LocalFileBulkUploadStorageService : IBulkUploadStorageServic
         return id.ToString("N");
     }
 
-    private static async Task<bool> HasAllowedSignatureAsync(string path, CancellationToken cancellationToken)
+    private static async Task<bool> HasAllowedSignatureAsync(
+        string path,
+        CancellationToken cancellationToken,
+        string? fileExtension = null)
     {
-        var extension = Path.GetExtension(path).ToLowerInvariant();
+        var extension = (fileExtension ?? Path.GetExtension(path)).ToLowerInvariant();
         var header = new byte[12];
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
             4096, FileOptions.Asynchronous | FileOptions.SequentialScan);

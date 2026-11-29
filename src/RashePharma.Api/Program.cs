@@ -714,7 +714,7 @@ var forwardedHeadersOptions = new ForwardedHeadersOptions
     ForwardLimit = 1
 };
 forwardedHeadersOptions.KnownProxies.Clear();
-forwardedHeadersOptions.KnownNetworks.Clear();
+forwardedHeadersOptions.KnownIPNetworks.Clear();
 var trustedProxyAddresses = builder.Configuration
     .GetSection("ForwardedHeaders:KnownProxies")
     .Get<string[]>() ?? [];
