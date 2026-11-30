@@ -246,8 +246,7 @@ public sealed class BulkUploadDispatchReliabilityTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton(repository);
-        services.AddScoped<IBulkUploadRepository>(sp => sp.GetRequiredService<IBulkUploadRepository>());
+        services.AddScoped<IBulkUploadRepository>(_ => repository);
         services.AddScoped<IBulkUploadService>(_ => bulkUploadService ?? Mock.Of<IBulkUploadService>());
         services.Configure<RabbitMqOptions>(_ => { });
         services.AddSingleton<BulkUploadRabbitMqConsumer>();
@@ -255,22 +254,22 @@ public sealed class BulkUploadDispatchReliabilityTests
     }
 
     private static BasicDeliverEventArgs CreateDelivery(int jobId)
+{
+    var properties = new BasicProperties
     {
-        var properties = new BasicProperties
-        {
-            CorrelationId = jobId.ToString()
-        };
+        CorrelationId = jobId.ToString()
+    };
 
-        return new BasicDeliverEventArgs(
-            "bulk-upload",
-            1,
-            false,
-            string.Empty,
-            "bulk-upload",
-            properties,
-            ReadOnlyMemory<byte>.Empty,
-            new Dictionary<string, object?>());
-    }
+    return new BasicDeliverEventArgs(
+        "bulk-upload",
+        1,
+        false,
+        string.Empty,
+        "bulk-upload",
+        properties,
+        ReadOnlyMemory<byte>.Empty,
+        CancellationToken.None);
+}
 
     private sealed class LeaseMetadataTestDbContext(
         DbContextOptions<LeaseMetadataTestDbContext> options) : DbContext(options)
