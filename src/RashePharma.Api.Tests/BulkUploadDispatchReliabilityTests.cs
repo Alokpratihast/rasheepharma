@@ -1,9 +1,17 @@
 using Xunit;
 using Microsoft.EntityFrameworkCore;
-using RashePharma.Domain.Entities;
-using RashePharma.Infrastructure.Repositories;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Moq;
+using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
+using RashePharma.Application.Interfaces.Repositories;
+using RashePharma.Application.Interfaces.Services;
+using RashePharma.Domain.Entities;
+using RashePharma.Domain.Enums;
+using RashePharma.Infrastructure.Configurations;
+using RashePharma.Infrastructure.Repositories;
 using RashePharma.Infrastructure.Services;
 using RashePharma.Infrastructure.Workers;
 
@@ -17,7 +25,7 @@ public sealed class BulkUploadDispatchReliabilityTests
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:DefaultConnection"] = "Server=localhost;Database=RasheePharmaTests;User Id=test;Password=not-used;TrustServerCertificate=True",
+                ["ConnectionStrings:DefaultConnection"] = "Server=localhost;Database=RashePharmaTests;User Id=test;Password=not-used;TrustServerCertificate=True",
                 ["Storage:RootPath"] = Path.Combine(Path.GetTempPath(), "rasheepharma-test-uploads"),
                 ["RabbitMQ:Host"] = "localhost",
                 ["RabbitMQ:Port"] = "5672",
@@ -41,6 +49,73 @@ public sealed class BulkUploadDispatchReliabilityTests
     }
 
     [Fact]
+    public async Task Consumer_RejectsDelivery_WhenSqlClaimThrows()
+    {
+        var repository = new Mock<IBulkUploadRepository>();
+        repository
+            .Setup(x => x.ClaimJobAsync(42, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("SQL claim failed"));
+
+        await using var provider = CreateConsumerProvider(repository.Object);
+        var consumer = provider.GetRequiredService<BulkUploadRabbitMqConsumer>();
+        var channel = new Mock<IChannel>();
+        channel.SetupGet(x => x.IsOpen).Returns(true);
+        var args = CreateDelivery(42);
+
+        var handle = typeof(BulkUploadRabbitMqConsumer).GetMethod(
+            "HandleMessageAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+        await (Task)handle.Invoke(consumer, [args, channel.Object, CancellationToken.None])!;
+
+        channel.Verify(x => x.BasicNackAsync(
+            args.DeliveryTag,
+            false,
+            false,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Consumer_AcknowledgesDuplicate_WhenJobIsAlreadyProcessing()
+    {
+        var repository = new Mock<IBulkUploadRepository>();
+        repository
+            .Setup(x => x.ClaimJobAsync(42, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((BulkUploadJob?)null);
+        repository
+            .Setup(x => x.GetByIdAsync(42, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkUploadJob
+            {
+                Id = 42,
+                Status = BulkUploadStatus.Processing,
+                ClaimToken = "other-worker",
+                LeaseExpiresAtUtc = DateTime.UtcNow.AddMinutes(1)
+            });
+
+        await using var provider = CreateConsumerProvider(repository.Object);
+        var consumer = provider.GetRequiredService<BulkUploadRabbitMqConsumer>();
+        var channel = new Mock<IChannel>();
+        channel.SetupGet(x => x.IsOpen).Returns(true);
+        var args = CreateDelivery(42);
+
+        var handle = typeof(BulkUploadRabbitMqConsumer).GetMethod(
+            "HandleMessageAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+        await (Task)handle.Invoke(consumer, [args, channel.Object, CancellationToken.None])!;
+
+        channel.Verify(x => x.BasicAckAsync(
+            args.DeliveryTag,
+            false,
+            It.IsAny<CancellationToken>()), Times.Once);
+        channel.Verify(x => x.BasicNackAsync(
+            It.IsAny<ulong>(),
+            It.IsAny<bool>(),
+            It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public void ProgressUpdate_DoesNotMarkLeaseOwnershipFieldsAsModified()
     {
         var options = new DbContextOptionsBuilder<LeaseMetadataTestDbContext>()
@@ -51,7 +126,7 @@ public sealed class BulkUploadDispatchReliabilityTests
         var job = new BulkUploadJob
         {
             Id = 42,
-            Status = RashePharma.Domain.Enums.BulkUploadStatus.Processing,
+            Status = BulkUploadStatus.Processing,
             ClaimToken = "active-claim",
             AttemptCount = 3,
             LeaseExpiresAtUtc = DateTime.UtcNow.AddMinutes(2),
@@ -76,9 +151,7 @@ public sealed class BulkUploadDispatchReliabilityTests
         var now = new DateTime(2026, 11, 18, 12, 0, 0, DateTimeKind.Utc);
         var retryAt = now.AddSeconds(15);
 
-        var wait = BulkUploadDispatchOutboxDispatcher.CalculateWaitDuration(
-            retryAt,
-            now);
+        var wait = BulkUploadDispatchOutboxDispatcher.CalculateWaitDuration(retryAt, now);
 
         Assert.Equal(TimeSpan.FromSeconds(15), wait);
     }
@@ -90,9 +163,7 @@ public sealed class BulkUploadDispatchReliabilityTests
         var retryAt = now.AddMinutes(10);
 
         var wait = BulkUploadDispatchOutboxDispatcher.CalculateWaitDuration(
-            retryAt,
-            now,
-            TimeSpan.FromSeconds(60));
+            retryAt, now, TimeSpan.FromSeconds(60));
 
         Assert.Equal(TimeSpan.FromSeconds(60), wait);
     }
@@ -103,9 +174,7 @@ public sealed class BulkUploadDispatchReliabilityTests
         var now = new DateTime(2026, 11, 18, 12, 0, 0, DateTimeKind.Utc);
 
         var wait = BulkUploadDispatchOutboxDispatcher.CalculateWaitDuration(
-            null,
-            now,
-            TimeSpan.FromSeconds(60));
+            null, now, TimeSpan.FromSeconds(60));
 
         Assert.Equal(TimeSpan.FromSeconds(60), wait);
     }
@@ -116,11 +185,39 @@ public sealed class BulkUploadDispatchReliabilityTests
         var now = new DateTime(2026, 11, 18, 12, 0, 0, DateTimeKind.Utc);
         var retryAt = now.AddSeconds(-1);
 
-        var wait = BulkUploadDispatchOutboxDispatcher.CalculateWaitDuration(
-            retryAt,
-            now);
+        var wait = BulkUploadDispatchOutboxDispatcher.CalculateWaitDuration(retryAt, now);
 
         Assert.Equal(TimeSpan.Zero, wait);
+    }
+
+    private static ServiceProvider CreateConsumerProvider(IBulkUploadRepository repository)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(repository);
+        services.AddScoped<IBulkUploadRepository>(sp => sp.GetRequiredService<IBulkUploadRepository>());
+        services.AddScoped<IBulkUploadService>(_ => Mock.Of<IBulkUploadService>());
+        services.Configure<RabbitMqOptions>(_ => { });
+        services.AddSingleton<BulkUploadRabbitMqConsumer>();
+        return services.BuildServiceProvider();
+    }
+
+    private static BasicDeliverEventArgs CreateDelivery(int jobId)
+    {
+        var properties = new BasicProperties
+        {
+            CorrelationId = jobId.ToString()
+        };
+
+        return new BasicDeliverEventArgs(
+            "bulk-upload",
+            1,
+            false,
+            string.Empty,
+            "bulk-upload",
+            properties,
+            ReadOnlyMemory<byte>.Empty,
+            new Dictionary<string, object?>());
     }
 
     private sealed class LeaseMetadataTestDbContext(
