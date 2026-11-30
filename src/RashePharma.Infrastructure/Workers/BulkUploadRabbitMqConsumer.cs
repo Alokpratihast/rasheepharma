@@ -227,30 +227,36 @@ public sealed class BulkUploadRabbitMqConsumer : BackgroundService
                 args.DeliveryTag,
                 claimedJobId);
 
-            // Do not requeue immediately: it would create a hot loop. Dead-lettering
-            // allows the SQL outbox to publish a fresh delivery after job recovery.
-            if (channel.IsOpen)
+            // If the SQL claim failed, the job should still be Pending and the outbox
+            // will retry it on the next recovery interval. Acknowledge this delivery to
+            // avoid sending it to the DLQ, while preserving the original error in logs.
+            // If the claim succeeded but later setup failed, leave it unacknowledged so
+            // RabbitMQ redelivers it after the channel closes; the SQL lease prevents
+            // another worker from claiming it until expiry.
+            if (channel.IsOpen && claimedJobId is null)
             {
                 try
                 {
-                    await channel.BasicNackAsync(
+                    await channel.BasicAckAsync(
                         args.DeliveryTag,
                         multiple: false,
-                        requeue: false,
                         cancellationToken: stoppingToken);
+                    _logger.LogWarning(
+                        "Acknowledged delivery after pre-claim failure for job {JobId}; SQL outbox recovery will retry it.",
+                        jobId);
                 }
                 catch (Exception ackException)
                 {
                     _logger.LogError(
                         ackException,
-                        "Could not reject failed bulk upload delivery. JobId={JobId}, DeliveryTag={DeliveryTag}.",
+                        "Could not acknowledge failed pre-claim delivery. JobId={JobId}, DeliveryTag={DeliveryTag}.",
                         jobId,
                         args.DeliveryTag);
                     throw;
                 }
             }
-
-            // The delivery has been dealt with; keep the single consumer alive.
+            // For a post-claim failure, do not ACK/NACK here. Closing the channel
+            // returns the delivery to RabbitMQ; the durable SQL lease guards ownership.
         }
     }
 
