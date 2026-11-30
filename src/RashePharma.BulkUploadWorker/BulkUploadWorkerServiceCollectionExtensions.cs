@@ -20,6 +20,7 @@ public static class BulkUploadWorkerServiceCollectionExtensions
             ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
 
         services.AddDbContext<ApplicationDbContext>(options => options.UseSqlServer(connectionString));
+        services.AddMemoryCache();
         services.AddSingleton(new LocalFileStorageRoot(
             configuration["Storage:RootPath"] ?? Path.Combine(Directory.GetCurrentDirectory(), "uploads")));
         services.AddRabbitMqTransport(configuration);
