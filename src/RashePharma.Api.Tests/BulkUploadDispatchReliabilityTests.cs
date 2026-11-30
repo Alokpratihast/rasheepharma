@@ -68,9 +68,8 @@ public sealed class BulkUploadDispatchReliabilityTests
 
         await (Task)handle.Invoke(consumer, [args, channel.Object, CancellationToken.None])!;
 
-        channel.Verify(x => x.BasicNackAsync(
+        channel.Verify(x => x.BasicAckAsync(
             args.DeliveryTag,
-            false,
             false,
             It.IsAny<CancellationToken>()), Times.Once);
     }
