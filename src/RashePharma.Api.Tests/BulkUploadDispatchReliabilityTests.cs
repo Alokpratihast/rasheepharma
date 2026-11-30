@@ -72,6 +72,50 @@ public sealed class BulkUploadDispatchReliabilityTests
             args.DeliveryTag,
             false,
             It.IsAny<CancellationToken>()), Times.Once);
+        channel.Verify(x => x.BasicNackAsync(
+            It.IsAny<ulong>(),
+            It.IsAny<bool>(),
+            It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Consumer_RejectsDelivery_WhenFailureOccursAfterSqlClaim()
+    {
+        var claimToken = Guid.NewGuid().ToString("N");
+        var repository = new Mock<IBulkUploadRepository>();
+        repository
+            .Setup(x => x.ClaimJobAsync(42, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkUploadJob
+            {
+                Id = 42,
+                Status = BulkUploadStatus.Processing,
+                ClaimToken = claimToken,
+                AttemptCount = 1,
+                LeaseExpiresAtUtc = DateTime.UtcNow.AddMinutes(2)
+            });
+
+        await using var provider = CreateConsumerProvider(repository.Object);
+        var consumer = provider.GetRequiredService<BulkUploadRabbitMqConsumer>();
+        var channel = new Mock<IChannel>();
+        channel.SetupGet(x => x.IsOpen).Returns(true);
+        var args = CreateDelivery(42);
+
+        var handle = typeof(BulkUploadRabbitMqConsumer).GetMethod(
+            "HandleMessageAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+        await (Task)handle.Invoke(consumer, [args, channel.Object, CancellationToken.None])!;
+
+        channel.Verify(x => x.BasicNackAsync(
+            args.DeliveryTag,
+            false,
+            false,
+            It.IsAny<CancellationToken>()), Times.Once);
+        channel.Verify(x => x.BasicAckAsync(
+            It.IsAny<ulong>(),
+            It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
