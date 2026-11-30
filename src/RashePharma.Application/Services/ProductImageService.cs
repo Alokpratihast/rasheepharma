@@ -43,6 +43,18 @@ public class ProductImageService : IProductImageService
         return MapToDto(image);
     }
 
+    public async Task<(Stream Stream, string ContentType)?> DownloadFileAsync(int id)
+    {
+        // Use the entity's original storage key; GetByIdAsync returns a DTO
+        // whose ImageUrl is intentionally rewritten to the public file endpoint.
+        var image = await _imageRepository.GetByIdAsync(id);
+
+        if (image == null)
+            return null;
+
+        return await _imageStorageService.DownloadAsync(image.ImageUrl);
+    }
+
     public async Task<ProductImageDto> CreateAsync(
         int productId,
         ProductImageCreateDto dto)
