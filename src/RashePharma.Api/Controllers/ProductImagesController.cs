@@ -10,14 +10,10 @@ namespace RashePharma.Api.Controllers;
 public class ProductImagesController : ControllerBase
 {
     private readonly IProductImageService _imageService;
-    private readonly IImageStorageService _imageStorageService;
 
-    public ProductImagesController(
-        IProductImageService imageService,
-        IImageStorageService imageStorageService)
+    public ProductImagesController(IProductImageService imageService)
     {
         _imageService = imageService;
-        _imageStorageService = imageStorageService;
     }
 
     // =========================
@@ -52,20 +48,14 @@ public class ProductImagesController : ControllerBase
     [HttpGet("file/{id:int}")]
     public async Task<IActionResult> GetImageFile(int id)
     {
-        var image = await _imageService.GetByIdAsync(id);
-
-        if (image == null)
-            return NotFound();
-
         try
         {
-            var result =
-                await _imageStorageService.DownloadAsync(
-                    image.ImageUrl);
+            var result = await _imageService.DownloadFileAsync(id);
 
-            return File(
-                result.Stream,
-                result.ContentType);
+            if (result == null)
+                return NotFound();
+
+            return File(result.Value.Stream, result.Value.ContentType);
         }
         catch (FileNotFoundException)
         {
