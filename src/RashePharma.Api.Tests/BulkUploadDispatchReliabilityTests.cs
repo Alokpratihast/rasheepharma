@@ -45,7 +45,10 @@ public sealed class BulkUploadDispatchReliabilityTests
             ValidateScopes = true
         });
 
-        Assert.NotNull(provider);
+        using var scope = provider.CreateScope();
+
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IExchangeRateService>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IBulkUploadService>());
     }
 
     [Fact]
