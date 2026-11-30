@@ -49,7 +49,7 @@ public sealed class BulkUploadDispatchReliabilityTests
     }
 
     [Fact]
-    public async Task Consumer_RejectsDelivery_WhenSqlClaimThrows()
+    public async Task Consumer_AcknowledgesDelivery_WhenSqlClaimThrows()
     {
         var repository = new Mock<IBulkUploadRepository>();
         repository
@@ -95,7 +95,12 @@ public sealed class BulkUploadDispatchReliabilityTests
                 LeaseExpiresAtUtc = DateTime.UtcNow.AddMinutes(2)
             });
 
-        await using var provider = CreateConsumerProvider(repository.Object);
+        var service = new Mock<IBulkUploadService>();
+        service
+            .Setup(x => x.ProcessAsync(42, claimToken, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Bulk upload processing failed"));
+
+        await using var provider = CreateConsumerProvider(repository.Object, service.Object);
         var consumer = provider.GetRequiredService<BulkUploadRabbitMqConsumer>();
         var channel = new Mock<IChannel>();
         channel.SetupGet(x => x.IsOpen).Returns(true);
@@ -107,6 +112,8 @@ public sealed class BulkUploadDispatchReliabilityTests
 
         await (Task)handle.Invoke(consumer, [args, channel.Object, CancellationToken.None])!;
 
+        service.Verify(x => x.ProcessAsync(42, claimToken, It.IsAny<CancellationToken>()), Times.Once);
+        repository.Verify(x => x.GetByIdAsync(42, It.IsAny<CancellationToken>()), Times.Once);
         channel.Verify(x => x.BasicNackAsync(
             args.DeliveryTag,
             false,
@@ -233,13 +240,15 @@ public sealed class BulkUploadDispatchReliabilityTests
         Assert.Equal(TimeSpan.Zero, wait);
     }
 
-    private static ServiceProvider CreateConsumerProvider(IBulkUploadRepository repository)
+    private static ServiceProvider CreateConsumerProvider(
+        IBulkUploadRepository repository,
+        IBulkUploadService? bulkUploadService = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(repository);
         services.AddScoped<IBulkUploadRepository>(sp => sp.GetRequiredService<IBulkUploadRepository>());
-        services.AddScoped<IBulkUploadService>(_ => Mock.Of<IBulkUploadService>());
+        services.AddScoped<IBulkUploadService>(_ => bulkUploadService ?? Mock.Of<IBulkUploadService>());
         services.Configure<RabbitMqOptions>(_ => { });
         services.AddSingleton<BulkUploadRabbitMqConsumer>();
         return services.BuildServiceProvider();
