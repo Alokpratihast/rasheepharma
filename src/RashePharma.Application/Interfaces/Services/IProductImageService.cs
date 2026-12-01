@@ -9,6 +9,8 @@ public interface IProductImageService
 
     Task<ProductImageDto?> GetByIdAsync(int id);
 
+    Task<(Stream Stream, string ContentType)?> DownloadFileAsync(int id);
+
     Task<ProductImageDto> CreateAsync(
         int productId,
         ProductImageCreateDto dto);

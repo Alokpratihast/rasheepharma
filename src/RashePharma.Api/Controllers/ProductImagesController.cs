@@ -10,14 +10,10 @@ namespace RashePharma.Api.Controllers;
 public class ProductImagesController : ControllerBase
 {
     private readonly IProductImageService _imageService;
-    private readonly IImageStorageService _imageStorageService;
 
-    public ProductImagesController(
-        IProductImageService imageService,
-        IImageStorageService imageStorageService)
+    public ProductImagesController(IProductImageService imageService)
     {
         _imageService = imageService;
-        _imageStorageService = imageStorageService;
     }
 
     // =========================
@@ -52,28 +48,22 @@ public class ProductImagesController : ControllerBase
     [HttpGet("file/{id:int}")]
     public async Task<IActionResult> GetImageFile(int id)
     {
-        var image = await _imageService.GetByIdAsync(id);
-
-        if (image == null)
-            return NotFound();
-
         try
         {
-            var result =
-                await _imageStorageService.DownloadAsync(
-                    image.ImageUrl);
+            var result = await _imageService.DownloadFileAsync(id);
 
-            return File(
-                result.Stream,
-                result.ContentType);
+            if (result == null)
+                return NotFound();
+
+            return File(result.Value.Stream, result.Value.ContentType);
         }
-        catch (Azure.RequestFailedException ex)
-            when (ex.Status == 404)
+        catch (FileNotFoundException)
         {
-            return NotFound(new
-            {
-                message = "Image file was not found in Azure Blob Storage."
-            });
+            return NotFound(new { message = "Image file was not found." });
+        }
+        catch (ArgumentException)
+        {
+            return NotFound();
         }
     }
 
