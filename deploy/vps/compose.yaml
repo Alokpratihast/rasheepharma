@@ -1,51 +1,54 @@
-name: rasheepharma
+name: rasheepharma-production
 
 services:
   api:
     build:
       context: ../..
       dockerfile: Dockerfile
-    image: rasheepharma-api:staging
+    image: rasheepharma-api:production
     restart: unless-stopped
-    env_file: .env
+    env_file:
+      - /opt/rasheepharma/production/config/.env
     environment:
-      ASPNETCORE_ENVIRONMENT: Staging
+      ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
       Storage__RootPath: /app/uploads
-      ForwardedHeaders__KnownProxies__0: 172.18.0.1
+      ForwardedHeaders__KnownProxies__0: 172.19.0.1
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - ${UPLOADS_PATH:-/opt/rasheepharma/staging/uploads}:/app/uploads
+      - /opt/rasheepharma/uploads:/app/uploads
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8080"
     networks: [app]
 
   bulk-upload-worker:
     build:
       context: ../..
       dockerfile: src/RashePharma.BulkUploadWorker/Dockerfile
-    image: rasheepharma-bulk-upload-worker:staging
+    image: rasheepharma-bulk-upload-worker:production
     restart: unless-stopped
-    env_file: .env
+    env_file:
+      - /opt/rasheepharma/production/config/.env
     environment:
-      DOTNET_ENVIRONMENT: Staging
+      DOTNET_ENVIRONMENT: Production
       Storage__RootPath: /app/uploads
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - ${UPLOADS_PATH:-/opt/rasheepharma/staging/uploads}:/app/uploads
+      - /opt/rasheepharma/uploads:/app/uploads
     networks: [app]
 
   db-migrator:
     build:
       context: ../..
       dockerfile: Dockerfile.dbmigrator
-    image: rasheepharma-db-migrator:staging
+    image: rasheepharma-db-migrator:production
     profiles: [migration]
-    env_file: .env
+    env_file:
+      - /opt/rasheepharma/production/config/.env
     environment:
-      DOTNET_ENVIRONMENT: Staging
+      DOTNET_ENVIRONMENT: Production
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: "no"
@@ -57,7 +60,7 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_BASE_URL: /api
-    image: rasheepharma-frontend:staging
+    image: rasheepharma-frontend:production
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -65,12 +68,10 @@ services:
     depends_on:
       - api
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:3001:3000"
     networks: [app]
 
-# Reuse the already-created VPS network. It owns 172.18.0.0/16 and
-# provides the 172.18.0.1 host gateway used by SQL Server.
 networks:
   app:
     external: true
-    name: rasheepharma-network
+    name: rasheepharma-production-network
