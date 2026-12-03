@@ -223,7 +223,10 @@ public class ProductRepository : IProductRepository
 
     public async Task UpdateAsync(Product product)
     {
-        _context.Products.Update(product);
+        // Product updates in application services change product scalar fields.
+        // DbSet.Update traverses detached Category/Variant/Image navigations
+        // returned by AsNoTracking queries and marks the whole graph modified.
+        _context.Entry(product).State = EntityState.Modified;
 
         await Task.CompletedTask;
     }

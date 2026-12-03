@@ -290,17 +290,29 @@ public class BulkUploadRepository : IBulkUploadRepository
             return false;
         }
 
-        _context.BulkUploadJobs.Update(job);
+        // Update only the job row. Update(job) traverses its Files and Errors
+        // navigations too; those may include detached entities or independently
+        // tracked progress rows, which can poison this SaveChanges batch.
+        var jobEntry = SetJobModified(_context, job);
 
         // The processing scope may hold a stale snapshot of the job while the
         // heartbeat renews its lease through a separate DbContext. Never write
         // lease/ownership metadata from that stale snapshot during progress saves.
-        PreserveLeaseMetadata(_context.Entry(job));
+        PreserveLeaseMetadata(jobEntry);
 
         await _context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         return true;
+    }
+
+    internal static EntityEntry<BulkUploadJob> SetJobModified(
+        ApplicationDbContext context,
+        BulkUploadJob job)
+    {
+        var entry = context.Entry(job);
+        entry.State = EntityState.Modified;
+        return entry;
     }
 
     /// <summary>
