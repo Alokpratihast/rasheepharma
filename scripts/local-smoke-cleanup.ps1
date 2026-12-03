@@ -29,10 +29,8 @@ Write-Host 'It does not remove images, the SQL database, or the local uploads di
 $confirmation = Read-Host 'Type exactly: REMOVE LOCAL SMOKE CONTAINERS AND NETWORK'
 if ($confirmation -cne 'REMOVE LOCAL SMOKE CONTAINERS AND NETWORK') { Write-Host 'Cancelled; nothing was removed.'; exit 0 }
 
-# Remove service and one-off containers for this Compose project, then its network.
+# Compose down is scoped to this exact project and configuration.
 # Deliberately no -v, --rmi, volume deletion, database commands, or broad Docker prune.
-& docker @($prefix + @('rm','--force','--stop','--all'))
-if ($LASTEXITCODE -ne 0) { throw 'Compose could not remove this project containers. No broader cleanup was attempted.' }
 & docker @($prefix + @('down'))
 if ($LASTEXITCODE -ne 0) { throw 'Compose could not remove this project containers/network. No broader cleanup was attempted.' }
 Write-Host 'Removed this project containers and network. SQL database, images, and upload files remain.' -ForegroundColor Green
