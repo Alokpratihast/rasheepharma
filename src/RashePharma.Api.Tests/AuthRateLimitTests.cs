@@ -83,6 +83,7 @@ public sealed class AuthApiFactory : WebApplicationFactory<Program>
 {
     private readonly string? _previousStripeKey = Environment.GetEnvironmentVariable("Stripe__SecretKey");
     private readonly string? _previousJwtKey = Environment.GetEnvironmentVariable("JWT__KEY");
+    private readonly string? _previousStorageRootPath = Environment.GetEnvironmentVariable("Storage__RootPath");
     private readonly string _storageRootPath = Path.Combine(
         Path.GetTempPath(),
         "rasheepharma-auth-rate-limit-tests",
@@ -93,6 +94,7 @@ public sealed class AuthApiFactory : WebApplicationFactory<Program>
         // Program reads these deployment secrets during startup; use test-only values for this host.
         Environment.SetEnvironmentVariable("Stripe__SecretKey", "sk_test_auth_rate_limit");
         Environment.SetEnvironmentVariable("JWT__KEY", new string('t', 64));
+        Environment.SetEnvironmentVariable("Storage__RootPath", _storageRootPath);
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -122,6 +124,7 @@ public sealed class AuthApiFactory : WebApplicationFactory<Program>
         {
             Environment.SetEnvironmentVariable("Stripe__SecretKey", _previousStripeKey);
             Environment.SetEnvironmentVariable("JWT__KEY", _previousJwtKey);
+            Environment.SetEnvironmentVariable("Storage__RootPath", _previousStorageRootPath);
 
             if (Directory.Exists(_storageRootPath))
             {
