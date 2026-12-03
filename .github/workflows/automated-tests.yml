@@ -1,4 +1,3 @@
-
 name: Automated tests
 
 on:
@@ -6,12 +5,10 @@ on:
     branches:
       - development
       - main
-
   pull_request:
     branches:
       - development
       - main
-
   workflow_dispatch:
 
 permissions:
@@ -100,3 +97,23 @@ jobs:
 
       - name: Run lint
         run: npm run lint
+
+  container-builds:
+    name: Build application container images
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build API image
+        run: docker build --file Dockerfile --tag rasheepharma-api:ci .
+
+      - name: Build DbMigrator image
+        run: docker build --file Dockerfile.dbmigrator --tag rasheepharma-db-migrator:ci .
+
+      - name: Build BulkUploadWorker image
+        run: docker build --file src/RashePharma.BulkUploadWorker/Dockerfile --tag rasheepharma-bulk-upload-worker:ci .
+
+      - name: Build frontend image
+        run: docker build --file frontend/Dockerfile --build-arg NEXT_PUBLIC_API_BASE_URL=/api --tag rasheepharma-frontend:ci frontend
