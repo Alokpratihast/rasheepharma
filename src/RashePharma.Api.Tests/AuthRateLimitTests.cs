@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using RashePharma.Api.Controllers;
 using RashePharma.Application.DTOs.Auth;
 using RashePharma.Application.Interfaces.Services;
@@ -81,35 +82,29 @@ public sealed class AuthRateLimitTests : IClassFixture<AuthApiFactory>
 
 public sealed class AuthApiFactory : WebApplicationFactory<Program>
 {
-    private readonly string? _previousStripeKey = Environment.GetEnvironmentVariable("Stripe__SecretKey");
-    private readonly string? _previousJwtKey = Environment.GetEnvironmentVariable("JWT__KEY");
-    private readonly string? _previousStorageRootPath = Environment.GetEnvironmentVariable("Storage__RootPath");
     private readonly string _storageRootPath = Path.Combine(
         Path.GetTempPath(),
         "rasheepharma-auth-rate-limit-tests",
         Guid.NewGuid().ToString("N"));
 
-    public AuthApiFactory()
-    {
-        // Program reads these deployment secrets during startup; use test-only values for this host.
-        Environment.SetEnvironmentVariable("Stripe__SecretKey", "sk_test_auth_rate_limit");
-        Environment.SetEnvironmentVariable("JWT__KEY", new string('t', 64));
-        Environment.SetEnvironmentVariable("Storage__RootPath", _storageRootPath);
-    }
-
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        builder.ConfigureLogging(logging => logging.ClearProviders());
         builder.ConfigureAppConfiguration((_, configuration) =>
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Jwt:Issuer"] = "auth-tests",
                 ["Jwt:Audience"] = "auth-tests",
+                ["Jwt:Key"] = new string('t', 64),
+                ["Stripe:SecretKey"] = "sk_test_auth_rate_limit",
                 ["Storage:RootPath"] = _storageRootPath
             }));
 
         builder.ConfigureTestServices(services =>
         {
+            services.RemoveAll<LocalFileStorageRoot>();
+            services.AddSingleton(new LocalFileStorageRoot(_storageRootPath));
             services.RemoveAll<IAuthService>();
             services.AddSingleton<IAuthService, StubAuthService>();
             services.AddDbContext<ApplicationDbContext>();
@@ -122,10 +117,6 @@ public sealed class AuthApiFactory : WebApplicationFactory<Program>
         base.Dispose(disposing);
         if (disposing)
         {
-            Environment.SetEnvironmentVariable("Stripe__SecretKey", _previousStripeKey);
-            Environment.SetEnvironmentVariable("JWT__KEY", _previousJwtKey);
-            Environment.SetEnvironmentVariable("Storage__RootPath", _previousStorageRootPath);
-
             if (Directory.Exists(_storageRootPath))
             {
                 Directory.Delete(_storageRootPath, recursive: true);

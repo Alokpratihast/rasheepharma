@@ -65,6 +65,17 @@ public class BulkUploadRepository : IBulkUploadRepository
                 cancellationToken);
     }
 
+    public async Task<IReadOnlySet<string>> GetActiveStagedFileUrlsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.BulkUploadFiles
+            .AsNoTracking()
+            .Where(file => file.BulkUploadJob.Status == BulkUploadStatus.Pending ||
+                           file.BulkUploadJob.Status == BulkUploadStatus.Processing)
+            .Select(file => file.FileUrl)
+            .ToHashSetAsync(cancellationToken);
+    }
+
     /// <summary>
     /// Atomically claims the oldest eligible bulk-upload job.
     /// </summary>

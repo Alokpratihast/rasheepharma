@@ -81,8 +81,14 @@ if (builder.Environment.IsDevelopment())
 // Stripe
 // =========================================================
 
-var stripeSecretKey =
-    Environment.GetEnvironmentVariable("Stripe__SecretKey");
+var stripeSecretKey = builder.Configuration["Stripe:SecretKey"]
+    ?? Environment.GetEnvironmentVariable("Stripe__SecretKey");
+
+if (string.IsNullOrWhiteSpace(stripeSecretKey))
+{
+    if (builder.Environment.IsEnvironment("Testing"))
+        stripeSecretKey = "sk_test_isolated_host";
+}
 
 if (string.IsNullOrWhiteSpace(stripeSecretKey))
 {
@@ -111,13 +117,17 @@ if (!string.IsNullOrWhiteSpace(stripeWebhookSecret))
 // =========================================================
 
 // JWT Key
-var jwtKeyFromEnv =
-    Environment.GetEnvironmentVariable("JWT__KEY");
+var jwtKeyFromEnv = builder.Configuration["Jwt:Key"]
+    ?? Environment.GetEnvironmentVariable("JWT__KEY");
 
 if (!string.IsNullOrWhiteSpace(jwtKeyFromEnv))
 {
     builder.Configuration["Jwt:Key"] =
         jwtKeyFromEnv;
+}
+else if (builder.Environment.IsEnvironment("Testing"))
+{
+    builder.Configuration["Jwt:Key"] = new string('t', 64);
 }
 
 // Database Connection String
@@ -586,8 +596,9 @@ builder.Services.AddScoped<
     IProductImageService,
     ProductImageService>();
 
-builder.Services.AddSingleton(new LocalFileStorageRoot(
-    builder.Configuration["Storage:RootPath"] ?? Path.Combine(Directory.GetCurrentDirectory(), "uploads")));
+builder.Services.AddSingleton(sp => new LocalFileStorageRoot(
+    sp.GetRequiredService<IConfiguration>()["Storage:RootPath"] ??
+    Path.Combine(Directory.GetCurrentDirectory(), "uploads")));
 
 builder.Services.AddScoped<IImageStorageService>(sp => new LocalFileImageStorageService(
     sp.GetRequiredService<LocalFileStorageRoot>(), "products"));

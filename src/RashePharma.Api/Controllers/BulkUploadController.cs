@@ -58,9 +58,9 @@ public class BulkUploadController : ControllerBase
                 Images = targets.Skip(1)
             });
         }
-        catch (InvalidOperationException exception)
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
         {
-            return BadRequest(new { Message = exception.Message });
+            return BadRequest(new { Message = "Upload metadata is invalid." });
         }
     }
 

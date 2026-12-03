@@ -214,20 +214,8 @@ public class BulkUploadService : IBulkUploadService
         }
         catch
         {
-            foreach (var file in normalized)
-            {
-                try
-                {
-                    await _bulkUploadStorageService.DeleteAsync(
-                        _bulkUploadStorageService.GetStagedFileUrl(file.BlobName));
-                }
-                catch (Exception cleanupException)
-                {
-                    _logger.LogWarning(cleanupException,
-                        "Could not clean up staged bulk-upload file {BlobName} after manifest verification failed.",
-                        file.BlobName);
-                }
-            }
+            // Keep the manifest and any received chunks so the caller can retry
+            // completion after fixing an incomplete or interrupted upload.
             throw;
         }
         var excelFile = normalized.Single(file => file.FileType == ExcelFileType);
@@ -260,6 +248,26 @@ public class BulkUploadService : IBulkUploadService
             PayloadJson = "{}"
         }, cancellationToken);
         await _unitOfWork.SaveChangesAsync();
+        // The database job and outbox are committed together by the shared
+        // DbContext. Only now may temporary manifests/chunks be removed.
+        foreach (var file in normalized)
+        {
+            try
+            {
+                await _bulkUploadStorageService.CompleteStagedUploadAsync(
+                    file.BlobName,
+                    cancellationToken);
+            }
+            catch (Exception cleanupException)
+            {
+                // SQL is already committed; cleanup can safely be retried by
+                // the expiry service, which checks active job references.
+                _logger.LogWarning(cleanupException,
+                    "Bulk upload job {JobId} was saved but staged-file finalization failed for {BlobName}.",
+                    job.Id,
+                    file.BlobName);
+            }
+        }
         _dispatchSignal?.NotifyMessageAvailable();
         return job.Id;
     }

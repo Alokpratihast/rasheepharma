@@ -44,4 +44,8 @@ public interface IBulkUploadRepository
     Task AddFileAsync(
         BulkUploadFile file,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlySet<string>> GetActiveStagedFileUrlsAsync(
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlySet<string>>(new HashSet<string>(StringComparer.Ordinal));
 }

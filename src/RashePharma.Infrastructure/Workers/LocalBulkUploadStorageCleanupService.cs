@@ -1,22 +1,26 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Configuration;
 using RashePharma.Application.Interfaces.Services;
+using RashePharma.Application.Interfaces.Repositories;
 
 namespace RashePharma.Infrastructure.Workers;
 
 public sealed class LocalBulkUploadStorageCleanupService : BackgroundService
 {
-    private static readonly TimeSpan Expiry = TimeSpan.FromHours(24);
+    private readonly TimeSpan _expiry;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<LocalBulkUploadStorageCleanupService> _logger;
 
     public LocalBulkUploadStorageCleanupService(
         IServiceScopeFactory scopeFactory,
-        ILogger<LocalBulkUploadStorageCleanupService> logger)
+        ILogger<LocalBulkUploadStorageCleanupService> logger,
+        IConfiguration configuration)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _expiry = TimeSpan.FromHours(Math.Clamp(configuration.GetValue<double?>("BulkUpload:StagingExpiryHours") ?? 24, 1, 24 * 30));
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -27,7 +31,9 @@ public sealed class LocalBulkUploadStorageCleanupService : BackgroundService
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
                 var storage = scope.ServiceProvider.GetRequiredService<IBulkUploadStorageService>();
-                await storage.CleanupExpiredUploadsAsync(Expiry, stoppingToken);
+                var repository = scope.ServiceProvider.GetRequiredService<IBulkUploadRepository>();
+                var activeFileUrls = await repository.GetActiveStagedFileUrlsAsync(stoppingToken);
+                await storage.CleanupExpiredUploadsAsync(_expiry, activeFileUrls, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

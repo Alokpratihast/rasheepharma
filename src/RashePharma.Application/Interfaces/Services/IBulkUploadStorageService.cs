@@ -23,6 +23,10 @@ public interface IBulkUploadStorageService
         long expectedFileSize,
         CancellationToken cancellationToken = default);
 
+    Task CompleteStagedUploadAsync(
+        string blobName,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+
     Task<string> UploadAsync(
         Stream fileStream,
         string fileName,
@@ -37,6 +41,12 @@ public interface IBulkUploadStorageService
     Task CleanupExpiredUploadsAsync(
         TimeSpan maxAge,
         CancellationToken cancellationToken = default);
+
+    Task CleanupExpiredUploadsAsync(
+        TimeSpan maxAge,
+        IReadOnlySet<string> activeStagedFileUrls,
+        CancellationToken cancellationToken = default)
+        => CleanupExpiredUploadsAsync(maxAge, cancellationToken);
 }
 
 /// <summary>

@@ -131,6 +131,24 @@ public class BulkUploadServiceStagedFilesTests
         Assert.Equal(0, _unitOfWork.SaveChangesCallCount);
     }
 
+    [Fact]
+    public async Task CreateJobFromStagedFilesAsync_DatabaseFailure_PreservesStagedFilesForRecovery()
+    {
+        _unitOfWork.SaveException = new IOException("database write failed");
+        var files = new List<BulkUploadStagedFileInput>
+        {
+            new("products.xlsx", ExcelContentType, 1024, "Excel", "excel-blob")
+        };
+
+        await Assert.ThrowsAsync<IOException>(() => CreateService().CreateJobFromStagedFilesAsync(files));
+
+        Assert.Equal(1, _storage.VerifyCallCount);
+        Assert.Equal(0, _storage.DeleteCallCount);
+        Assert.Equal(0, _storage.CompleteCallCount);
+        Assert.Equal(1, _repository.CreateJobCallCount);
+        Assert.Equal(1, _outbox.AddCallCount);
+    }
+
     private sealed class FakeBulkUploadRepository : IBulkUploadRepository
     {
         public BulkUploadJob? CreatedJob { get; private set; }
@@ -230,10 +248,12 @@ public class BulkUploadServiceStagedFilesTests
     private sealed class FakeUnitOfWork : IUnitOfWork
     {
         public int SaveChangesCallCount { get; private set; }
+        public Exception? SaveException { get; set; }
 
         public Task<int> SaveChangesAsync()
         {
             SaveChangesCallCount++;
+            if (SaveException != null) return Task.FromException<int>(SaveException);
             return Task.FromResult(1);
         }
 
@@ -245,6 +265,8 @@ public class BulkUploadServiceStagedFilesTests
         : IBulkUploadStorageService
     {
         public int VerifyCallCount { get; private set; }
+        public int DeleteCallCount { get; private set; }
+        public int CompleteCallCount { get; private set; }
         public bool VerifyResult { get; set; } = true;
 
         public Task EnsureContainerExistsAsync(
@@ -283,7 +305,10 @@ public class BulkUploadServiceStagedFilesTests
             => throw new NotImplementedException();
 
         public Task DeleteAsync(string fileUrl)
-            => Task.CompletedTask;
+        { DeleteCallCount++; return Task.CompletedTask; }
+
+        public Task CompleteStagedUploadAsync(string blobName, CancellationToken cancellationToken = default)
+        { CompleteCallCount++; return Task.CompletedTask; }
 
         public Task CleanupExpiredUploadsAsync(TimeSpan maxAge, CancellationToken cancellationToken = default)
             => Task.CompletedTask;

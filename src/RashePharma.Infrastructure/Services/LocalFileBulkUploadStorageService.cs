@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text.Json;
 using RashePharma.Application.Interfaces.Services;
@@ -13,8 +12,8 @@ public sealed class LocalFileBulkUploadStorageService : IBulkUploadStorageServic
     {
         ".xlsx", ".jpg", ".jpeg", ".png", ".webp", ".gif"
     };
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> ChunkLocks = new(StringComparer.Ordinal);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private const int UploadLockStripeCount = 256;
 
     private readonly LocalFileStorageRoot _storage;
 
@@ -26,6 +25,7 @@ public sealed class LocalFileBulkUploadStorageService : IBulkUploadStorageServic
         _ = _storage.GetDirectory("bulk-staging");
         _ = _storage.GetDirectory("bulk-metadata");
         _ = _storage.GetDirectory("bulk-chunks");
+        _ = _storage.GetDirectory("bulk-locks");
         return Task.CompletedTask;
     }
 
@@ -67,6 +67,7 @@ public sealed class LocalFileBulkUploadStorageService : IBulkUploadStorageServic
     {
         var id = GetId(blobName);
         var manifestPath = GetManifestPath(id);
+        await using var uploadLease = await AcquireSharedUploadLeaseAsync(id, cancellationToken);
         if (!File.Exists(manifestPath))
             throw new FileNotFoundException("Bulk upload session has expired or does not exist.");
 
@@ -81,41 +82,36 @@ public sealed class LocalFileBulkUploadStorageService : IBulkUploadStorageServic
         var expectedLength = chunkIndex == chunkCount - 1
             ? manifest.FileSize - (long)chunkIndex * ChunkSizeBytes
             : ChunkSizeBytes;
-        var lockKey = $"{id}:{chunkIndex}";
-        var gate = ChunkLocks.GetOrAdd(lockKey, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(cancellationToken);
+        var chunkDirectory = GetChunkDirectory(id);
+        Directory.CreateDirectory(chunkDirectory);
+        await using var chunkLease = await AcquireExclusiveFileLeaseAsync(
+            Path.Combine(chunkDirectory, $".{chunkIndex:D8}.lock"), cancellationToken);
+        var destination = Path.Combine(chunkDirectory, $"{chunkIndex:D8}.part");
+        var temporary = Path.Combine(chunkDirectory, $".{Guid.NewGuid():N}.tmp");
         try
         {
-            var chunkDirectory = GetChunkDirectory(id);
-            Directory.CreateDirectory(chunkDirectory);
-            var destination = Path.Combine(chunkDirectory, $"{chunkIndex:D8}.part");
-            var temporary = Path.Combine(chunkDirectory, $".{Guid.NewGuid():N}.tmp");
-            try
+            await using (var output = new FileStream(
+                temporary,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                64 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                await using (var output = new FileStream(
-                    temporary,
-                    FileMode.CreateNew,
-                    FileAccess.Write,
-                    FileShare.None,
-                    64 * 1024,
-                    FileOptions.Asynchronous | FileOptions.SequentialScan))
-                {
-                    await chunk.CopyToAsync(output, 64 * 1024, cancellationToken);
-                    await output.FlushAsync(cancellationToken);
-                    if (output.Length != expectedLength)
-                        throw new InvalidOperationException($"Chunk {chunkIndex} has an invalid byte length.");
-                }
+                await chunk.CopyToAsync(output, 64 * 1024, cancellationToken);
+                await output.FlushAsync(cancellationToken);
+                if (output.Length != expectedLength)
+                    throw new InvalidOperationException($"Chunk {chunkIndex} has an invalid byte length.");
+            }
 
-                File.Move(temporary, destination, overwrite: true);
-            }
-            finally
-            {
-                LocalFileStorageRoot.TryDelete(temporary);
-            }
+            File.Move(temporary, destination, overwrite: true);
+            // Record activity at successful receipt time, rather than when a
+            // potentially long chunk stream began writing its temporary file.
+            File.SetLastWriteTimeUtc(destination, DateTime.UtcNow);
         }
         finally
         {
-            gate.Release();
+            LocalFileStorageRoot.TryDelete(temporary);
         }
     }
 
@@ -126,11 +122,18 @@ public sealed class LocalFileBulkUploadStorageService : IBulkUploadStorageServic
         long expectedFileSize,
         CancellationToken cancellationToken = default)
     {
+        var id = GetId(blobName);
+        await using var uploadLease = await AcquireExclusiveUploadLeaseAsync(id, cancellationToken);
         var destination = _storage.ResolveKey(GetStagedFileUrl(blobName), "bulk-staging");
         if (File.Exists(destination))
-            return new FileInfo(destination).Length == expectedFileSize && await HasAllowedSignatureAsync(destination, cancellationToken);
+        {
+            var isValid = new FileInfo(destination).Length == expectedFileSize &&
+                          await HasAllowedSignatureAsync(destination, cancellationToken);
+            if (isValid && File.Exists(GetManifestPath(id)))
+                File.SetLastWriteTimeUtc(GetManifestPath(id), DateTime.UtcNow);
+            return isValid;
+        }
 
-        var id = GetId(blobName);
         var manifestPath = GetManifestPath(id);
         if (!File.Exists(manifestPath)) return false;
         var manifest = await ReadManifestAsync(manifestPath, cancellationToken);
@@ -184,14 +187,24 @@ public sealed class LocalFileBulkUploadStorageService : IBulkUploadStorageServic
                 return false;
 
             File.Move(temporary, destination, overwrite: true);
-            Directory.Delete(chunkDirectory, recursive: true);
-            LocalFileStorageRoot.TryDelete(manifestPath);
+            // Keep this short verification-to-commit window alive for one full
+            // expiry interval; after SQL commit the DB reference protects it.
+            File.SetLastWriteTimeUtc(manifestPath, DateTime.UtcNow);
             return true;
         }
         finally
         {
             LocalFileStorageRoot.TryDelete(temporary);
         }
+    }
+
+    public async Task CompleteStagedUploadAsync(string blobName, CancellationToken cancellationToken = default)
+    {
+        var id = GetId(blobName);
+        await using var uploadLease = await AcquireExclusiveUploadLeaseAsync(id, cancellationToken);
+        var chunks = GetChunkDirectory(id);
+        if (Directory.Exists(chunks)) Directory.Delete(chunks, recursive: true);
+        LocalFileStorageRoot.TryDelete(GetManifestPath(id));
     }
 
     public async Task<string> UploadAsync(Stream fileStream, string fileName, string? contentType)
@@ -223,29 +236,112 @@ public sealed class LocalFileBulkUploadStorageService : IBulkUploadStorageServic
         return Task.CompletedTask;
     }
 
-    public async Task CleanupExpiredUploadsAsync(TimeSpan maxAge, CancellationToken cancellationToken = default)
+    public Task CleanupExpiredUploadsAsync(TimeSpan maxAge, CancellationToken cancellationToken = default)
+        => CleanupExpiredUploadsAsync(maxAge, new HashSet<string>(StringComparer.Ordinal), cancellationToken);
+
+    public async Task CleanupExpiredUploadsAsync(
+        TimeSpan maxAge,
+        IReadOnlySet<string> activeStagedFileUrls,
+        CancellationToken cancellationToken = default)
     {
         var directory = _storage.GetDirectory("bulk-metadata");
         var cutoff = DateTime.UtcNow - maxAge;
         foreach (var manifestPath in Directory.EnumerateFiles(directory, "*.json"))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (File.GetLastWriteTimeUtc(manifestPath) > cutoff) continue;
             var id = Path.GetFileNameWithoutExtension(manifestPath);
+            await using var uploadLease = await TryAcquireExclusiveUploadLeaseAsync(id, cancellationToken);
+            if (uploadLease is null) continue; // Active chunk write or final verification.
+
             var manifest = await ReadManifestAsync(manifestPath, cancellationToken);
+            var stagedFileName = $"{id}{manifest.FileExtension}";
+            var stagedUrl = _storage.CreateKey("bulk-staging", stagedFileName);
+            if (activeStagedFileUrls.Contains(stagedUrl)) continue;
+
             var chunks = GetChunkDirectory(id);
+            var lastActivityUtc = File.GetLastWriteTimeUtc(manifestPath);
+            if (Directory.Exists(chunks))
+            {
+                var latestChunkActivity = Directory.EnumerateFiles(chunks, "*.part")
+                    .Select(File.GetLastWriteTimeUtc)
+                    .DefaultIfEmpty(DateTime.MinValue)
+                    .Max();
+                if (latestChunkActivity > lastActivityUtc) lastActivityUtc = latestChunkActivity;
+            }
+            if (lastActivityUtc > cutoff) continue;
+
             if (Directory.Exists(chunks)) Directory.Delete(chunks, recursive: true);
 
             // A completed upload moves out of the chunk directory but keeps its
             // manifest until the job consumes/deletes it. Expiry must remove that
             // assembled staging file too, otherwise abandoned uploads leak disk.
             if (AllowedExtensions.Contains(manifest.FileExtension))
-            {
-                var stagedFile = _storage.GetPath("bulk-staging", $"{id}{manifest.FileExtension}");
-                LocalFileStorageRoot.TryDelete(stagedFile);
-            }
+                LocalFileStorageRoot.TryDelete(_storage.GetPath("bulk-staging", stagedFileName));
 
             LocalFileStorageRoot.TryDelete(manifestPath);
+        }
+
+        // Also recover staged files left by a previous process crash after the
+        // manifest had already been removed by an older application version.
+        foreach (var stagedPath in Directory.EnumerateFiles(_storage.GetDirectory("bulk-staging")))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (File.GetLastWriteTimeUtc(stagedPath) > cutoff) continue;
+            var stagedName = Path.GetFileName(stagedPath);
+            if (stagedName.Length > 0 && stagedName[0] == '.' && stagedName.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+            {
+                LocalFileStorageRoot.TryDelete(stagedPath);
+                continue;
+            }
+            if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(stagedName), "N", out _)) continue;
+            var stagedUrl = _storage.CreateKey("bulk-staging", stagedName);
+            if (activeStagedFileUrls.Contains(stagedUrl)) continue;
+            var id = GetId(stagedName);
+            await using var uploadLease = await TryAcquireExclusiveUploadLeaseAsync(id, cancellationToken);
+            if (uploadLease is null) continue;
+            LocalFileStorageRoot.TryDelete(stagedPath);
+        }
+    }
+
+    private string GetUploadLockPath(string id)
+    {
+        var lockDirectory = _storage.GetDirectory("bulk-locks");
+        var hash = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(id));
+        var stripe = hash[0] % UploadLockStripeCount;
+        return Path.Combine(lockDirectory, $"upload-{stripe:D3}.lock");
+    }
+
+    private Task<FileStream> AcquireSharedUploadLeaseAsync(string id, CancellationToken cancellationToken)
+        => OpenLeaseAsync(GetUploadLockPath(id), FileAccess.Read, FileShare.Read, wait: true, cancellationToken);
+
+    private Task<FileStream> AcquireExclusiveUploadLeaseAsync(string id, CancellationToken cancellationToken)
+        => OpenLeaseAsync(GetUploadLockPath(id), FileAccess.ReadWrite, FileShare.None, wait: true, cancellationToken);
+
+    private static Task<FileStream> AcquireExclusiveFileLeaseAsync(string path, CancellationToken cancellationToken)
+        => OpenLeaseAsync(path, FileAccess.ReadWrite, FileShare.None, wait: true, cancellationToken);
+
+    private async Task<FileStream?> TryAcquireExclusiveUploadLeaseAsync(string id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await OpenLeaseAsync(GetUploadLockPath(id), FileAccess.ReadWrite, FileShare.None,
+                wait: false, cancellationToken);
+        }
+        catch (IOException) { return null; }
+    }
+
+    private static async Task<FileStream> OpenLeaseAsync(
+        string path,
+        FileAccess access,
+        FileShare share,
+        bool wait,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try { return new FileStream(path, FileMode.OpenOrCreate, access, share, 1, FileOptions.None); }
+            catch (IOException) when (wait) { await Task.Delay(25, cancellationToken); }
         }
     }
 
