@@ -30,6 +30,19 @@ Do not commit connection strings or credentials to source control. Use the deplo
 
 Run migrations before deploying application code that requires the new schema. Do not run the migration runner concurrently from multiple deployment jobs.
 
+## Destructive migration gate
+
+The migration `20261119052810_RemoveLeadOutreachAndEmailCampaignInfrastructure` drops the legacy lead-outreach and email-campaign tables, including their stored records. Its `Down()` method recreates the schema but cannot restore deleted data.
+
+Before applying this migration to any database containing real data:
+
+1. Confirm that the removed lead/outreach/email data is no longer required, or export it to a separately verified archive.
+2. Take a full database backup and verify that the backup can be restored.
+3. Obtain explicit approval from the data owner for permanent removal.
+4. Apply the migration only to the confirmed target environment.
+
+Do not treat a successful migration or its `Down()` method as a data-preserving rollback. If the data must be retained, stop the release and design a data-preserving migration instead. The isolated local smoke database is disposable test data; this does not make the migration safe for existing Staging or Production databases.
+
 ## Local commands (Windows CMD)
 
 Set the connection string in the current CMD session without printing it:
