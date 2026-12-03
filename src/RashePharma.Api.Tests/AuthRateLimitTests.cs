@@ -83,6 +83,10 @@ public sealed class AuthApiFactory : WebApplicationFactory<Program>
 {
     private readonly string? _previousStripeKey = Environment.GetEnvironmentVariable("Stripe__SecretKey");
     private readonly string? _previousJwtKey = Environment.GetEnvironmentVariable("JWT__KEY");
+    private readonly string _storageRootPath = Path.Combine(
+        Path.GetTempPath(),
+        "rasheepharma-auth-rate-limit-tests",
+        Guid.NewGuid().ToString("N"));
 
     public AuthApiFactory()
     {
@@ -98,7 +102,8 @@ public sealed class AuthApiFactory : WebApplicationFactory<Program>
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Jwt:Issuer"] = "auth-tests",
-                ["Jwt:Audience"] = "auth-tests"
+                ["Jwt:Audience"] = "auth-tests",
+                ["Storage:RootPath"] = _storageRootPath
             }));
 
         builder.ConfigureTestServices(services =>
@@ -117,6 +122,11 @@ public sealed class AuthApiFactory : WebApplicationFactory<Program>
         {
             Environment.SetEnvironmentVariable("Stripe__SecretKey", _previousStripeKey);
             Environment.SetEnvironmentVariable("JWT__KEY", _previousJwtKey);
+
+            if (Directory.Exists(_storageRootPath))
+            {
+                Directory.Delete(_storageRootPath, recursive: true);
+            }
         }
     }
 }
