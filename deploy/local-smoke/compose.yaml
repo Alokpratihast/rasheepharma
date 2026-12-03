@@ -1,0 +1,134 @@
+name: rasheepharma-local-smoke
+
+services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    restart: "no"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RabbitMQ__Username:?Set RabbitMQ__Username in deploy/local-smoke/.env}
+      RABBITMQ_DEFAULT_PASS: ${RabbitMQ__Password:?Set RabbitMQ__Password in deploy/local-smoke/.env}
+      RABBITMQ_DEFAULT_VHOST: ${RabbitMQ__VirtualHost:?Set RabbitMQ__VirtualHost in deploy/local-smoke/.env}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks:
+      - default
+
+  api:
+    image: rasheepharma-api:${LOCAL_SMOKE_IMAGE_TAG:?Set LOCAL_SMOKE_IMAGE_TAG}
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: "no"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: ${ConnectionStrings__DefaultConnection:?Set the local smoke SQL connection string}
+      JWT__KEY: ${JWT__KEY:?Set a local-only JWT key}
+      Stripe__SecretKey: ${Stripe__SecretKey:?Set a local Stripe test placeholder or test key}
+      Frontend__BaseUrl: ${Frontend__BaseUrl:?Set Frontend__BaseUrl}
+      Cors__AllowedOrigins__0: ${Cors__AllowedOrigins__0:?Set the local frontend origin}
+      Storage__RootPath: /app/uploads
+      RabbitMQ__Host: rabbitmq
+      RabbitMQ__Port: 5672
+      RabbitMQ__VirtualHost: ${RabbitMQ__VirtualHost:?Set RabbitMQ__VirtualHost}
+      RabbitMQ__Username: ${RabbitMQ__Username:?Set RabbitMQ__Username}
+      RabbitMQ__Password: ${RabbitMQ__Password:?Set RabbitMQ__Password}
+      RabbitMQ__BulkUploadQueueName: ${RabbitMQ__BulkUploadQueueName:?Set a local smoke queue name}
+      RabbitMQ__DeadLetterExchangeName: ${RabbitMQ__DeadLetterExchangeName:?Set a local smoke dead-letter exchange}
+      RabbitMQ__DeadLetterQueueName: ${RabbitMQ__DeadLetterQueueName:?Set a local smoke dead-letter queue}
+    volumes:
+      - type: bind
+        source: ${LOCAL_SMOKE_UPLOADS_PATH:?Set a dedicated local uploads directory}
+        target: /app/uploads
+    ports:
+      - "127.0.0.1:15104:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8080/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - default
+
+  frontend:
+    image: rasheepharma-frontend:${LOCAL_SMOKE_IMAGE_TAG:?Set LOCAL_SMOKE_IMAGE_TAG}
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:?Set the browser-facing local API URL}
+    restart: "no"
+    environment:
+      NODE_ENV: production
+      API_INTERNAL_BASE_URL: http://api:8080/api
+    ports:
+      - "127.0.0.1:13000:3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - default
+
+  bulk-upload-worker:
+    image: rasheepharma-bulk-upload-worker:${LOCAL_SMOKE_IMAGE_TAG:?Set LOCAL_SMOKE_IMAGE_TAG}
+    build:
+      context: ../..
+      dockerfile: src/RashePharma.BulkUploadWorker/Dockerfile
+    restart: "no"
+    environment:
+      DOTNET_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: ${ConnectionStrings__DefaultConnection:?Set the local smoke SQL connection string}
+      Storage__RootPath: /app/uploads
+      RabbitMQ__Host: rabbitmq
+      RabbitMQ__Port: 5672
+      RabbitMQ__VirtualHost: ${RabbitMQ__VirtualHost:?Set RabbitMQ__VirtualHost}
+      RabbitMQ__Username: ${RabbitMQ__Username:?Set RabbitMQ__Username}
+      RabbitMQ__Password: ${RabbitMQ__Password:?Set RabbitMQ__Password}
+      RabbitMQ__BulkUploadQueueName: ${RabbitMQ__BulkUploadQueueName:?Set a local smoke queue name}
+      RabbitMQ__DeadLetterExchangeName: ${RabbitMQ__DeadLetterExchangeName:?Set a local smoke dead-letter exchange}
+      RabbitMQ__DeadLetterQueueName: ${RabbitMQ__DeadLetterQueueName:?Set a local smoke dead-letter queue}
+    volumes:
+      - type: bind
+        source: ${LOCAL_SMOKE_UPLOADS_PATH:?Set a dedicated local uploads directory}
+        target: /app/uploads
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - default
+
+  db-migrator:
+    image: rasheepharma-db-migrator:${LOCAL_SMOKE_IMAGE_TAG:?Set LOCAL_SMOKE_IMAGE_TAG}
+    build:
+      context: ../..
+      dockerfile: Dockerfile.dbmigrator
+    profiles:
+      - migration
+    restart: "no"
+    environment:
+      DOTNET_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: ${ConnectionStrings__DefaultConnection:?Set the local smoke SQL connection string}
+    networks:
+      - default
+
+networks:
+  default:
+    name: rasheepharma-local-smoke-network
