@@ -15,7 +15,7 @@ const excelTarget = {
   fileType: "Excel" as const,
   fileSize: CHUNK_SIZE + 1,
   blobName: "11111111111111111111111111111111.xlsx",
-  uploadUrl: "https://storage.example.test/excel?sv=token",
+  uploadUrl: "/admin/bulk-upload/files/11111111111111111111111111111111.xlsx",
 };
 
 afterEach(() => {
