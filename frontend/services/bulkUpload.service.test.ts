@@ -1,58 +1,85 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const apiClientMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api/client", () => ({ apiClient: apiClientMock }));
+
+vi.mock("@/lib/api/client", () => ({
+  apiClient: apiClientMock,
+}));
 
 import { bulkUploadService } from "@/services/bulkUpload.service";
+
+const CHUNK_SIZE = 8 * 1024 * 1024;
 
 const excelTarget = {
   fileName: "products.xlsx",
   fileType: "Excel" as const,
-  fileSize: 8 * 1024 * 1024 + 1,
+  fileSize: CHUNK_SIZE + 1,
   blobName: "11111111111111111111111111111111.xlsx",
   uploadUrl: "https://storage.example.test/excel?sv=token",
 };
 
-function successResponse(): Response {
-  return new Response(null, { status: 201 });
-}
-
 afterEach(() => {
-  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
-describe("bulkUploadService direct Blob upload", () => {
-  it("uploads blocks, commits them, and only then completes the job", async () => {
+describe("bulkUploadService chunk upload", () => {
+  it("uploads chunks before completing the bulk upload job", async () => {
     apiClientMock.mockImplementation(async (endpoint: string) => {
       if (endpoint.endsWith("/targets")) {
         return { excelFile: excelTarget, images: [] };
       }
 
-      return { jobId: 42 };
+      if (endpoint.endsWith("/complete")) {
+        return { jobId: 42 };
+      }
+
+      return null;
     });
 
-    const fetchMock = vi.fn().mockResolvedValue(successResponse());
-    vi.stubGlobal("fetch", fetchMock);
     const progress = vi.fn();
+
     const excelFile = new File(
-      [new Uint8Array(8 * 1024 * 1024 + 1)],
+      [new Uint8Array(CHUNK_SIZE + 1)],
       "products.xlsx",
-      { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+      {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      },
     );
 
-    const result = await bulkUploadService.upload(excelFile, [], progress);
+    const result = await bulkUploadService.upload(
+      excelFile,
+      [],
+      progress,
+    );
 
     expect(result).toEqual({ jobId: 42 });
-    expect(apiClientMock).toHaveBeenCalledTimes(2);
-    expect(apiClientMock.mock.calls[0][0]).toBe("/admin/bulk-upload/targets");
-    expect(apiClientMock.mock.calls[1][0]).toBe("/admin/bulk-upload/complete");
 
-    // 8 MiB + 1 byte must use two block requests followed by one block-list commit.
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(fetchMock.mock.calls[0][0].searchParams.get("comp")).toBe("block");
-    expect(fetchMock.mock.calls[1][0].searchParams.get("comp")).toBe("block");
-    expect(fetchMock.mock.calls[2][0].searchParams.get("comp")).toBe("blocklist");
+    // targets + 2 chunks + complete
+    expect(apiClientMock).toHaveBeenCalledTimes(4);
+
+    const calls = apiClientMock.mock.calls;
+
+    expect(calls[0][0]).toBe("/admin/bulk-upload/targets");
+
+    expect(calls[1][0]).toBe(
+      `${excelTarget.uploadUrl}/chunks/0?fileSize=${excelTarget.fileSize}`,
+    );
+
+    expect(calls[2][0]).toBe(
+      `${excelTarget.uploadUrl}/chunks/1?fileSize=${excelTarget.fileSize}`,
+    );
+
+    expect(calls[1][1].method).toBe("PUT");
+    expect(calls[2][1].method).toBe("PUT");
+
+    // First chunk = 8 MiB, second chunk = 1 byte.
+    expect(calls[1][1].body.size).toBe(CHUNK_SIZE);
+    expect(calls[2][1].body.size).toBe(1);
+
+    // Complete must be called after both chunks.
+    expect(calls[3][0]).toBe("/admin/bulk-upload/complete");
+    expect(calls[3][1].method).toBe("POST");
+
     expect(progress).toHaveBeenLastCalledWith(100);
   });
 });

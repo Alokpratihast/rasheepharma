@@ -14,6 +14,7 @@ using RashePharma.Infrastructure.Configurations;
 using RashePharma.Infrastructure.Repositories;
 using RashePharma.Infrastructure.Services;
 using RashePharma.Infrastructure.Workers;
+using RashePharma.Application.Interfaces;
 
 namespace RashePharma.Api.Tests;
 
