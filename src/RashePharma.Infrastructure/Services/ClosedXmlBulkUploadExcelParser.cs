@@ -121,6 +121,13 @@ public class ClosedXmlBulkUploadExcelParser
                     headers,
                     "Description"),
 
+                Uses = GetNullableString(
+                    worksheet,
+                    rowNumber,
+                    headers,
+                    "Uses"),
+                UsesColumnPresent = headers.ContainsKey("Uses"),
+
                 BrandName = GetNullableString(
                     worksheet,
                     rowNumber,

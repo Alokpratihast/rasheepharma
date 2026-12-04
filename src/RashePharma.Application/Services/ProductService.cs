@@ -253,6 +253,7 @@ public class ProductService : IProductService
             Composition = product.Composition,
             DosageForm = product.DosageForm,
             Description = product.Description,
+            Uses = product.Uses,
             BrandName = product.BrandName,
             Manufacturer = product.Manufacturer,
             CategoryId = product.CategoryId,
