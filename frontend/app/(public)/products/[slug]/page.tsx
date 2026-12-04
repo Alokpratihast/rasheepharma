@@ -9,6 +9,7 @@ import {
   FileText,
   FlaskConical,
   Headset,
+  HeartPulse,
   Package,
   Pill,
   ShieldCheck,
@@ -134,6 +135,7 @@ export default async function ProductDetailPage({
     { label: "Manufacturer", value: product.manufacturer, Icon: Building2 },
     { label: "Brand", value: product.brandName, Icon: Tag },
     { label: "Category", value: product.categoryName, Icon: Package },
+    { label: "Composition", value: product.composition, Icon: FlaskConical },
   ].filter((fact) => fact.value);
 
   const categoryHref = `/products?category=${encodeURIComponent(
@@ -301,23 +303,23 @@ export default async function ProductDetailPage({
         </Container>
       </section>
 
-      {/* =================== COMPOSITION + DESCRIPTION =================== */}
-      {(product.composition || product.description) && (
+      {/* =================== USES + DESCRIPTION =================== */}
+      {(product.uses || product.description) && (
         <section className="pb-12 sm:pb-16">
           <Container>
             <div className="grid gap-5 md:grid-cols-2">
-              {product.composition && (
+              {product.uses && (
                 <article className="rounded-3xl border border-border bg-card p-6 sm:p-8">
                   <div className="flex items-center gap-3">
                     <span className="flex size-11 items-center justify-center rounded-2xl bg-primary-light text-primary">
-                      <FlaskConical className="size-5" />
+                      <HeartPulse className="size-5" />
                     </span>
                     <h2 className="text-lg font-bold text-foreground">
-                      Composition
+                      Uses
                     </h2>
                   </div>
                   <p className="mt-4 text-sm leading-7 text-muted-foreground">
-                    {product.composition}
+                    {product.uses}
                   </p>
                 </article>
               )}
