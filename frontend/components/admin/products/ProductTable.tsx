@@ -27,6 +27,10 @@ export function ProductTable({
                 Composition
               </th>
 
+              <th className="w-56 px-6 py-4 font-semibold text-[#1B2A4A]">
+                Uses
+              </th>
+
               <th className="px-6 py-4 font-semibold text-[#1B2A4A]">
                 Starting Price
               </th>
@@ -71,6 +75,15 @@ export function ProductTable({
                   {product.composition || "—"}
                 </td>
 
+                <td className="max-w-56 px-6 py-4 text-gray-600">
+                  <span
+                    className="block max-w-56 truncate"
+                    title={product.uses?.trim() || undefined}
+                  >
+                    {product.uses?.trim() || "—"}
+                  </span>
+                </td>
+
                 <td className="px-6 py-4 text-gray-600">
                   {product.startingPrice !== null
                     ? `₹${product.startingPrice}`
@@ -108,7 +121,7 @@ export function ProductTable({
             {products.length === 0 && (
               <tr>
                 <td
-                  colSpan={7}
+                  colSpan={8}
                   className="px-6 py-10 text-center text-sm text-gray-500"
                 >
                   No products found.

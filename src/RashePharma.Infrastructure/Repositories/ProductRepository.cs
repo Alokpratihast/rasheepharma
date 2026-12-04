@@ -122,6 +122,7 @@ public class ProductRepository : IProductRepository
             Slug = p.Slug,
             GenericName = p.GenericName,
             Composition = p.Composition,
+            Uses = p.Uses,
             DosageForm = p.DosageForm,
             BrandName = p.BrandName,
             Manufacturer = p.Manufacturer,

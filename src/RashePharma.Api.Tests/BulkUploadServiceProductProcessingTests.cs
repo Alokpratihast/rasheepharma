@@ -321,6 +321,8 @@ public async Task ProcessAsync_SkuMatching_ShouldIgnoreCase()
             Composition = "Test Composition",
             DosageForm = "Tablet",
             Description = "Test description",
+            Uses = "Fictional test use",
+            UsesColumnPresent = true,
             BrandName = "Test Brand",
             Manufacturer = "Test Manufacturer",
             IsActive = true,
@@ -342,6 +344,7 @@ public async Task ProcessAsync_SkuMatching_ShouldIgnoreCase()
         Assert.Equal("Test Medicine", product.Name);
         Assert.Equal("test-medicine", product.Slug);
         Assert.Equal("Test Generic", product.GenericName);
+        Assert.Equal("Fictional test use", product.Uses);
         Assert.Equal("Antibiotics", _categoryRepository.AddedCategories[0].Name);
 
         Assert.Equal(1, _bulkRepository.Job!.SuccessCount);
@@ -371,12 +374,57 @@ public async Task ProcessAsync_SkuMatching_ShouldIgnoreCase()
         Assert.Equal("Test Medicine", existingProduct.Name);
         Assert.Equal("Test Generic", existingProduct.GenericName);
         Assert.Equal("Test Composition", existingProduct.Composition);
+        Assert.Equal("Fictional test use", existingProduct.Uses);
         Assert.Equal("Test Manufacturer", existingProduct.Manufacturer);
         Assert.True(existingProduct.IsActive);
 
         Assert.Equal(1, _bulkRepository.Job!.SuccessCount);
         Assert.Equal(0, _bulkRepository.Job.ErrorCount);
         Assert.Equal(BulkUploadStatus.Completed, _bulkRepository.Job.Status);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_ExistingProductAndLegacyWorkbook_ShouldPreserveUses()
+    {
+        var existingProduct = new Product
+        {
+            Id = 10,
+            Name = "Old Medicine",
+            Slug = "test-medicine",
+            Uses = "Existing uses",
+            CategoryId = 5,
+            IsActive = false
+        };
+        _productRepository.ExistingProduct = existingProduct;
+        var row = ValidProduct();
+        row.Uses = null;
+        row.UsesColumnPresent = false;
+
+        await ProcessAsync(row);
+
+        Assert.Equal("Existing uses", existingProduct.Uses);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_ExistingProductAndBlankUsesCell_ShouldClearUses()
+    {
+        var existingProduct = new Product
+        {
+            Id = 10,
+            Name = "Old Medicine",
+            Slug = "test-medicine",
+            Uses = "Existing uses",
+            CategoryId = 5,
+            IsActive = false
+        };
+        _productRepository.ExistingProduct = existingProduct;
+        var row = ValidProduct();
+        row.Uses = null;
+        row.UsesColumnPresent = true;
+
+        await ProcessAsync(row);
+
+        Assert.Null(existingProduct.Uses);
     }
 
     [Fact]

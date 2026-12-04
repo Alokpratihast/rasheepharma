@@ -25,6 +25,8 @@ public class BulkUploadProductRow
     public string? Composition { get; set; }
     public string? DosageForm { get; set; }
     public string? Description { get; set; }
+    public string? Uses { get; set; }
+    public bool UsesColumnPresent { get; set; }
     public string? BrandName { get; set; }
     public string? Manufacturer { get; set; }
     public bool IsActive { get; set; }

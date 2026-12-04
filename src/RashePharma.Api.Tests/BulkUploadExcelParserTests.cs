@@ -26,12 +26,45 @@ public class BulkUploadExcelParserTests
 
         Assert.Equal("Test Product", result.Products[0].ProductName);
         Assert.Equal("test-product", result.Products[0].Slug);
+        Assert.Equal("Fictional test use", result.Products[0].Uses);
+        Assert.True(result.Products[0].UsesColumnPresent);
 
         Assert.Equal("test-product", result.Variants[0].ProductSlug);
         Assert.Equal(100m, result.Variants[0].PriceInr);
 
         Assert.Equal("test-product", result.Images[0].ProductSlug);
         Assert.Equal("test.jpg", result.Images[0].ImageFileName);
+    }
+
+    [Fact]
+    public async Task ParseAsync_MissingUsesColumn_ShouldRemainBackwardCompatible()
+    {
+        using var workbook = CreateValidWorkbook(includeUses: false);
+        using var stream = new MemoryStream();
+
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var result = await _parser.ParseAsync(stream);
+
+        var product = Assert.Single(result.Products);
+        Assert.Null(product.Uses);
+        Assert.False(product.UsesColumnPresent);
+    }
+
+    [Fact]
+    public async Task ParseAsync_BlankUsesCell_ShouldMarkColumnPresentAndReturnNull()
+    {
+        using var workbook = CreateValidWorkbook(usesValue: null);
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var result = await _parser.ParseAsync(stream);
+
+        var product = Assert.Single(result.Products);
+        Assert.Null(product.Uses);
+        Assert.True(product.UsesColumnPresent);
     }
 
     [Fact]
@@ -74,7 +107,9 @@ public class BulkUploadExcelParserTests
         Assert.Contains("Product Name", exception.Message);
     }
 
-    private static XLWorkbook CreateValidWorkbook()
+    private static XLWorkbook CreateValidWorkbook(
+        bool includeUses = true,
+        string? usesValue = "Fictional test use")
     {
         var workbook = new XLWorkbook();
 
@@ -82,10 +117,18 @@ public class BulkUploadExcelParserTests
         products.Cell(1, 1).Value = "Category";
         products.Cell(1, 2).Value = "Product Name";
         products.Cell(1, 3).Value = "Slug";
+        if (includeUses)
+        {
+            products.Cell(1, 4).Value = "Uses";
+        }
 
         products.Cell(2, 1).Value = "Medicine";
         products.Cell(2, 2).Value = "Test Product";
         products.Cell(2, 3).Value = "test-product";
+        if (includeUses)
+        {
+            products.Cell(2, 4).Value = usesValue;
+        }
 
         AddVariantsSheet(workbook, addData: true);
         AddImagesSheet(workbook, addData: true);

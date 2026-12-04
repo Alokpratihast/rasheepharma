@@ -33,6 +33,7 @@ public class ProductService : IProductService
             Slug = p.Slug,
             GenericName = p.GenericName,
             Composition = p.Composition,
+            Uses = p.Uses,
             DosageForm = p.DosageForm,
             BrandName = p.BrandName,
             Manufacturer = p.Manufacturer,
@@ -83,6 +84,7 @@ public class ProductService : IProductService
             Slug = p.Slug,
             GenericName = p.GenericName,
             Composition = p.Composition,
+            Uses = p.Uses,
             DosageForm = p.DosageForm,
             BrandName = p.BrandName,
             Manufacturer = p.Manufacturer,
@@ -162,6 +164,7 @@ public class ProductService : IProductService
             Composition = dto.Composition,
             DosageForm = dto.DosageForm,
             Description = dto.Description,
+            Uses = dto.Uses,
             BrandName = dto.BrandName,
             Manufacturer = dto.Manufacturer,
             CategoryId = dto.CategoryId,
@@ -214,6 +217,10 @@ public class ProductService : IProductService
         product.Composition = dto.Composition;
         product.DosageForm = dto.DosageForm;
         product.Description = dto.Description;
+        if (dto.UsesSpecified)
+        {
+            product.Uses = dto.Uses;
+        }
         product.BrandName = dto.BrandName;
         product.Manufacturer = dto.Manufacturer;
         product.CategoryId = dto.CategoryId;
@@ -253,6 +260,7 @@ public class ProductService : IProductService
             Composition = product.Composition,
             DosageForm = product.DosageForm,
             Description = product.Description,
+            Uses = product.Uses,
             BrandName = product.BrandName,
             Manufacturer = product.Manufacturer,
             CategoryId = product.CategoryId,

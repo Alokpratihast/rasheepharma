@@ -12,6 +12,8 @@ public class ProductListDto
 
     public string? Composition { get; set; }
 
+    public string? Uses { get; set; }
+
     public string? DosageForm { get; set; }
 
     public string? PackSize { get; set; }

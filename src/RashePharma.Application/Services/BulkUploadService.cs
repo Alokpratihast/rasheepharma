@@ -604,6 +604,7 @@ public class BulkUploadService : IBulkUploadService
                         Composition = row.Composition,
                         DosageForm = row.DosageForm,
                         Description = row.Description,
+                        Uses = row.Uses,
                         BrandName = row.BrandName,
                         Manufacturer = row.Manufacturer,
                         CategoryId = category.Id,
@@ -620,6 +621,13 @@ public class BulkUploadService : IBulkUploadService
                     product.Composition = row.Composition;
                     product.DosageForm = row.DosageForm;
                     product.Description = row.Description;
+                    // Older workbooks do not contain the Uses column. Preserve the
+                    // existing value for those files; a blank cell in a workbook
+                    // that has the column is an explicit clear.
+                    if (row.UsesColumnPresent || row.Uses is not null)
+                    {
+                        product.Uses = row.Uses;
+                    }
                     product.BrandName = row.BrandName;
                     product.Manufacturer = row.Manufacturer;
                     product.CategoryId = category.Id;
