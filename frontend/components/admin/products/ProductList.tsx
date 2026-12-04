@@ -78,7 +78,8 @@ export function ProductList() {
           .includes(searchValue) ||
         product.composition
           ?.toLowerCase()
-          .includes(searchValue);
+          .includes(searchValue) ||
+        product.uses?.toLowerCase().includes(searchValue);
 
       const matchesCategory =
         !category ||

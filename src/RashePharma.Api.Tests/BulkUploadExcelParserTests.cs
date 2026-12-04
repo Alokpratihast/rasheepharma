@@ -53,6 +53,21 @@ public class BulkUploadExcelParserTests
     }
 
     [Fact]
+    public async Task ParseAsync_BlankUsesCell_ShouldMarkColumnPresentAndReturnNull()
+    {
+        using var workbook = CreateValidWorkbook(usesValue: null);
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var result = await _parser.ParseAsync(stream);
+
+        var product = Assert.Single(result.Products);
+        Assert.Null(product.Uses);
+        Assert.True(product.UsesColumnPresent);
+    }
+
+    [Fact]
     public async Task ParseAsync_MissingProductsSheet_ShouldThrowException()
     {
         using var workbook = new XLWorkbook();
@@ -92,7 +107,9 @@ public class BulkUploadExcelParserTests
         Assert.Contains("Product Name", exception.Message);
     }
 
-    private static XLWorkbook CreateValidWorkbook(bool includeUses = true)
+    private static XLWorkbook CreateValidWorkbook(
+        bool includeUses = true,
+        string? usesValue = "Fictional test use")
     {
         var workbook = new XLWorkbook();
 
@@ -110,7 +127,7 @@ public class BulkUploadExcelParserTests
         products.Cell(2, 3).Value = "test-product";
         if (includeUses)
         {
-            products.Cell(2, 4).Value = "Fictional test use";
+            products.Cell(2, 4).Value = usesValue;
         }
 
         AddVariantsSheet(workbook, addData: true);

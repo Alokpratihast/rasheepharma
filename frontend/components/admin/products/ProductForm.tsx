@@ -7,6 +7,7 @@ import { categoryService } from "@/services/category.service";
 import { productService } from "@/services/product.service";
 import { getAdminErrorMessage } from "@/lib/admin-error-message";
 import { slugify } from "@/lib/slugify";
+import { buildProductPayload, type ProductFormValues } from "@/components/admin/products/product-form-payload";
 import type { Category } from "@/types/category";
 import type {
   ProductCreateInput,
@@ -18,20 +19,6 @@ import type {
 interface ProductFormProps {
   product?: ProductDetails;
   onSuccess?: (product: ProductDetails) => void;
-}
-
-interface FormData {
-  name: string;
-  slug: string;
-  genericName: string;
-  composition: string;
-  dosageForm: string;
-  description: string;
-  brandName: string;
-  manufacturer: string;
-  categoryId: string;
-  isActive: boolean;
-  isFeatured: boolean;
 }
 
 export function ProductForm({
@@ -58,13 +45,14 @@ export function ProductForm({
     null,
   );
 
-  const [formData, setFormData] = useState<FormData>({
+  const [formData, setFormData] = useState<ProductFormValues>({
     name: product?.name ?? "",
     slug: product?.slug ?? "",
     genericName: product?.genericName ?? "",
     composition: product?.composition ?? "",
     dosageForm: product?.dosageForm ?? "",
     description: product?.description ?? "",
+    uses: product?.uses ?? "",
     brandName: product?.brandName ?? "",
     manufacturer: product?.manufacturer ?? "",
     categoryId: product?.categoryId
@@ -99,7 +87,7 @@ export function ProductForm({
   }, []);
 
   const handleChange = (
-    field: keyof FormData,
+    field: keyof ProductFormValues,
     value: string | boolean,
   ) => {
     setError(null);
@@ -157,25 +145,7 @@ export function ProductForm({
     setSubmitting(true);
 
     try {
-      const baseData = {
-        name: formData.name.trim(),
-        slug: slugify(formData.slug),
-        genericName:
-          formData.genericName.trim() || null,
-        composition:
-          formData.composition.trim() || null,
-        dosageForm:
-          formData.dosageForm.trim() || null,
-        description:
-          formData.description.trim() || null,
-        brandName:
-          formData.brandName.trim() || null,
-        manufacturer:
-          formData.manufacturer.trim() || null,
-        categoryId: Number(formData.categoryId),
-        isActive: formData.isActive,
-        isFeatured: formData.isFeatured,
-      };
+      const baseData = buildProductPayload(formData);
 
       let savedProduct: ProductDetails;
 
@@ -214,6 +184,7 @@ export function ProductForm({
           composition: "",
           dosageForm: "",
           description: "",
+          uses: "",
           brandName: "",
           manufacturer: "",
           categoryId: "",
@@ -504,6 +475,25 @@ export function ProductForm({
             placeholder="Enter product description"
             rows={5}
             className="w-full resize-none rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-[#1B2A4A]"
+          />
+        </div>
+
+        {/* Uses */}
+        <div className="mt-5">
+          <label
+            htmlFor="uses"
+            className="mb-2 block text-sm font-medium text-[#1B2A4A]"
+          >
+            Uses
+          </label>
+
+          <textarea
+            id="uses"
+            value={formData.uses}
+            onChange={(event) => handleChange("uses", event.target.value)}
+            placeholder="Enter product uses..."
+            rows={4}
+            className="w-full resize-y rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-[#1B2A4A]"
           />
         </div>
       </section>

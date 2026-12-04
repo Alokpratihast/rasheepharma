@@ -406,6 +406,28 @@ public async Task ProcessAsync_SkuMatching_ShouldIgnoreCase()
     }
 
     [Fact]
+    public async Task ProcessAsync_ExistingProductAndBlankUsesCell_ShouldClearUses()
+    {
+        var existingProduct = new Product
+        {
+            Id = 10,
+            Name = "Old Medicine",
+            Slug = "test-medicine",
+            Uses = "Existing uses",
+            CategoryId = 5,
+            IsActive = false
+        };
+        _productRepository.ExistingProduct = existingProduct;
+        var row = ValidProduct();
+        row.Uses = null;
+        row.UsesColumnPresent = true;
+
+        await ProcessAsync(row);
+
+        Assert.Null(existingProduct.Uses);
+    }
+
+    [Fact]
     public async Task ProcessAsync_MissingProductName_ShouldRecordError()
     {
         var row = ValidProduct();

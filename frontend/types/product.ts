@@ -33,6 +33,7 @@ export interface ProductList {
   slug: string;
   genericName: string | null;
   composition: string | null;
+  uses: string | null;
   dosageForm: string | null;
   packSize: string | null;
   moq: number | null;
@@ -53,6 +54,7 @@ export interface ProductDetails {
   composition: string | null;
   dosageForm: string | null;
   description: string | null;
+  uses: string | null;
   brandName: string | null;
   manufacturer: string | null;
   categoryId: number;
@@ -91,6 +93,7 @@ export interface ProductCreateInput {
   composition: string | null;
   dosageForm: string | null;
   description: string | null;
+  uses?: string | null;
   brandName: string | null;
   manufacturer: string | null;
   categoryId: number;
@@ -105,6 +108,7 @@ export interface ProductUpdateInput {
   composition: string | null;
   dosageForm: string | null;
   description: string | null;
+  uses?: string | null;
   brandName: string | null;
   manufacturer: string | null;
   categoryId: number;
