@@ -271,6 +271,10 @@ function EnquiryFormContent({
   }
 
   function addRow() {
+    if (rows.length >= 20) {
+      setError("An enquiry can contain a maximum of 20 product variants.");
+      return;
+    }
     setRows((current) => [...current, createEmptyRow(nextRowId)]);
     setNextRowId((current) => current + 1);
     setError("");
