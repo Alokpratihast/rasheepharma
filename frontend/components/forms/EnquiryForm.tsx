@@ -197,17 +197,16 @@ function EnquiryFormContent({
   }, []);
 
   const selectedProductIdsKey = rows
-    .map((row) => row.productId)
-    .filter(Boolean)
-    .filter((value, index, values) => values.indexOf(value) === index)
-    .sort()
-    .join(",");
+    .map((row) => `${row.id}:${row.productId}`)
+    .join("|");
 
   useEffect(() => {
     if (!selectedProductIdsKey) return;
 
     let isActive = true;
-    const productIds = selectedProductIdsKey.split(",");
+    const productIds = [...new Set(
+      rows.map((row) => row.productId).filter(Boolean),
+    )];
 
     const loadVariants = async () => {
       const variantResults = await Promise.all(
