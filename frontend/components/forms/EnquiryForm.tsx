@@ -141,22 +141,27 @@ function EnquiryFormContent({
         variantId: item.variantId,
         quantity: item.quantity || "1",
         message: item.message ?? "",
+        variantsLoading: Boolean(item.productId),
       }));
     }
 
     if (initialPending?.selectedProductId || initialPending?.selectedVariantId) {
+      const productId = initialPending.selectedProductId ?? "";
       return [{
         ...createEmptyRow(1),
-        productId: initialPending.selectedProductId ?? "",
+        productId,
         variantId: initialPending.selectedVariantId ?? "",
         quantity: initialPending.quantity ?? "1",
+        variantsLoading: Boolean(productId),
       }];
     }
 
+    const productId = initialProductId ? String(initialProductId) : "";
     return [{
       ...createEmptyRow(1),
-      productId: initialProductId ? String(initialProductId) : "",
+      productId,
       variantId: productVariantId ? String(productVariantId) : "",
+      variantsLoading: Boolean(productId),
     }];
   }, [initialPending, initialProductId, productVariantId]);
 
@@ -248,14 +253,6 @@ function EnquiryFormContent({
         }),
       );
     };
-
-    setRows((current) =>
-      current.map((row) =>
-        productIds.includes(row.productId)
-          ? { ...row, variantsLoading: true }
-          : row,
-      ),
-    );
 
     void loadVariants();
     return () => {
