@@ -431,7 +431,29 @@ public class QuotationService : IQuotationService
 
 
 
-        var quotation = new Quotation
+        // A quotation must cover exactly the variants and quantities requested in its enquiry.
+        var requestedItems = enquiry.Items.ToDictionary(
+            item => item.ProductVariantId,
+            item => item.Quantity);
+
+        var submittedVariantIds = dto.Items
+            .Select(item => item.ProductVariantId)
+            .ToArray();
+
+        if (submittedVariantIds.Distinct().Count() != submittedVariantIds.Length)
+        {
+            throw new InvalidOperationException(
+                "A product variant can only appear once in a quotation.");
+        }
+
+        if (submittedVariantIds.Length != requestedItems.Count ||
+            submittedVariantIds.Any(id => !requestedItems.ContainsKey(id)))
+        {
+            throw new InvalidOperationException(
+                "Quotation items must match all product variants in the enquiry.");
+        }
+
+        var quotation = new Quotation
 
         {
 
@@ -476,6 +498,13 @@ public class QuotationService : IQuotationService
                 throw new InvalidOperationException(
 
                     "Quotation item quantity must be greater than zero.");
+
+            if (!requestedItems.TryGetValue(item.ProductVariantId, out var requestedQuantity) ||
+                item.Quantity != requestedQuantity)
+            {
+                throw new InvalidOperationException(
+                    "Quotation item quantity must match the quantity requested in the enquiry.");
+            }
 
             }
 
