@@ -205,7 +205,10 @@ function EnquiryFormContent({
 
     let isActive = true;
     const productIds = [...new Set(
-      rows.map((row) => row.productId).filter(Boolean),
+      selectedProductIdsKey
+        .split("|")
+        .map((entry) => entry.slice(entry.indexOf(":") + 1))
+        .filter(Boolean),
     )];
 
     const loadVariants = async () => {
