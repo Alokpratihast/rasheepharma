@@ -492,12 +492,10 @@ public class QuotationService : IQuotationService
 
 
             if (item.Quantity <= 0)
-
-            {
-
-                throw new InvalidOperationException(
-
-                    "Quotation item quantity must be greater than zero.");
+            {
+                throw new InvalidOperationException(
+                    "Quotation item quantity must be greater than zero.");
+            }
 
             if (!requestedItems.TryGetValue(item.ProductVariantId, out var requestedQuantity) ||
                 item.Quantity != requestedQuantity)
@@ -506,11 +504,7 @@ public class QuotationService : IQuotationService
                     "Quotation item quantity must match the quantity requested in the enquiry.");
             }
 
-            }
-
-
-
-            if (item.Quantity > 1_000_000)
+            if (item.Quantity > 1_000_000)
 
             {
 
