@@ -104,40 +104,34 @@ const [quotationPrices, setQuotationPrices] = useState<
     };
 
     const handleViewEnquiry = async (id: number) => {
-  if (!token) return;
+      if (!token) return;
+      try {
+        setLoading(true);
+        setError("");
+        resetQuotationForm();
+        const details = await enquiryService.getById(id, token);
+        setSelectedEnquiry(details);
 
-  try {
-    setLoading(true);
-    setError("");
-
-    const details = await enquiryService.getById(id, token);
-    setSelectedEnquiry(details);
-    resetQuotationForm();
-    const existing = await quotationService.getByEnquiryId(id, token);
-    if (existing.length > 1) {
-      setQuotationError("Multiple quotations are linked to this enquiry. Resolve the duplicate data before editing.");
-      return;
-    }
-    if (existing.length === 1) {
-      const quotation = await quotationService.getById(existing[0].id, token);
-      setExistingQuotation(quotation);
-      setQuotationCurrency(quotation.currency);
-      setQuotationValidUntil(new Date(quotation.validUntil).toISOString().split("T")[0]);
-      setQuotationNotes(quotation.notes ?? "");
-      setQuotationPrices(Object.fromEntries(quotation.items.map(item => [item.productVariantId, String(item.unitPrice)])));
-    }
-  } catch (err) {
-    console.error("Failed to load enquiry details:", err);
-
-    setError(
-      err instanceof Error
-        ? err.message
-        : "Failed to load enquiry details.",
-    );
-  } finally {
-    setLoading(false);
-  }
-};
+        const existing = await quotationService.getByEnquiryId(id, token);
+        if (existing.length > 1) {
+          setQuotationError("Multiple quotations are linked to this enquiry. Resolve the duplicate data before editing.");
+          return;
+        }
+        if (existing.length === 1) {
+          const quotation = await quotationService.getById(existing[0].id, token);
+          setExistingQuotation(quotation);
+          setQuotationCurrency(quotation.currency);
+          setQuotationValidUntil(new Date(quotation.validUntil).toISOString().split("T")[0]);
+          setQuotationNotes(quotation.notes ?? "");
+          setQuotationPrices(Object.fromEntries(quotation.items.map(item => [item.productVariantId, String(item.unitPrice)])));
+        }
+      } catch (err) {
+        console.error("Failed to load enquiry details or quotation:", err);
+        setError(err instanceof Error ? err.message : "Failed to load enquiry details.");
+      } finally {
+        setLoading(false);
+      }
+    };
 
     const resetQuotationForm = () => {
       setShowQuotationForm(false);
