@@ -18,6 +18,12 @@ namespace RashePharma.Infrastructure.Migrations
                     THROW 51000, 'Cannot enforce one quotation per enquiry: duplicate quotations exist. Resolve them manually before retrying this migration.', 1;
                 """);
 
+            // InitialCreate already creates a non-unique index with this name.
+            // Replace it with the unique index required by the one-quotation-per-enquiry rule.
+            migrationBuilder.DropIndex(
+                name: "IX_Quotations_EnquiryId",
+                table: "Quotations");
+
             migrationBuilder.CreateIndex(
                 name: "IX_Quotations_EnquiryId",
                 table: "Quotations",
