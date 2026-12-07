@@ -362,9 +362,12 @@ IConfiguration configuration)
         notification.SentAt = DateTime.UtcNow;
         notification.ErrorMessage = null;
 
-        quotation.Status = "Sent";
-        quotation.UpdatedAt = DateTime.UtcNow;
-        await _quotationRepository.UpdateAsync(quotation);
+        if (string.Equals(quotation.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+        {
+            quotation.Status = "Sent";
+            quotation.UpdatedAt = DateTime.UtcNow;
+            await _quotationRepository.UpdateAsync(quotation);
+        }
 
         if (string.Equals(quotation.Enquiry.Status, "Pending", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(quotation.Enquiry.Status, "Contacted", StringComparison.OrdinalIgnoreCase))
