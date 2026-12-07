@@ -20,6 +20,7 @@ public class EmailNotification
     // "OrderInvoice"
     // "Quotation"
     // "Enquiry"
+    // "EnquiryAcknowledgement"
     public string Type { get; set; } = string.Empty;
 
     // Pending -> Processing -> Sent
