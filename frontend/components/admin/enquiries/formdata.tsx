@@ -36,6 +36,7 @@
       useState<EnquiryDetails | null>(null);
 
     const [showQuotationForm, setShowQuotationForm] = useState(false);
+    const [existingQuotation, setExistingQuotation] = useState<import("@/types/quotation").QuotationDetails | null>(null);
 const [quotationLoading, setQuotationLoading] = useState(false);
 const [quotationError, setQuotationError] = useState("");
 const [quotationSuccess, setQuotationSuccess] = useState("");
@@ -110,8 +111,21 @@ const [quotationPrices, setQuotationPrices] = useState<
     setError("");
 
     const details = await enquiryService.getById(id, token);
-
     setSelectedEnquiry(details);
+    resetQuotationForm();
+    const existing = await quotationService.getByEnquiryId(id, token);
+    if (existing.length > 1) {
+      setQuotationError("Multiple quotations are linked to this enquiry. Resolve the duplicate data before editing.");
+      return;
+    }
+    if (existing.length === 1) {
+      const quotation = await quotationService.getById(existing[0].id, token);
+      setExistingQuotation(quotation);
+      setQuotationCurrency(quotation.currency);
+      setQuotationValidUntil(new Date(quotation.validUntil).toISOString().split("T")[0]);
+      setQuotationNotes(quotation.notes ?? "");
+      setQuotationPrices(Object.fromEntries(quotation.items.map(item => [item.productVariantId, String(item.unitPrice)])));
+    }
   } catch (err) {
     console.error("Failed to load enquiry details:", err);
 
@@ -134,9 +148,10 @@ const [quotationPrices, setQuotationPrices] = useState<
       setQuotationValidUntil("");
       setQuotationNotes("");
       setQuotationPrices({});
+      setExistingQuotation(null);
     };
 
-    const handleCreateQuotation = async () => {
+    const handleCreateQuotation = async (resend = false) => {
       if (!token || !selectedEnquiry) return;
 
       setQuotationError("");
@@ -190,10 +205,14 @@ const [quotationPrices, setQuotationPrices] = useState<
       try {
         setQuotationLoading(true);
 
-        const quotation = await quotationService.create(payload, token);
+        const quotation = existingQuotation
+          ? resend
+            ? await quotationService.updateAndResend(existingQuotation.id, payload, token)
+            : await quotationService.update(existingQuotation.id, payload, token)
+          : await quotationService.create(payload, token);
 
         setQuotationSuccess(
-          `Quotation ${quotation.quoteNumber} created successfully.`,
+          `Quotation ${quotation.quoteNumber} ${existingQuotation ? (resend ? "updated and queued for resend" : "updated") : "created"} successfully.`,
         );
         setQuotationLoading(false);
       } catch (err) {
@@ -712,7 +731,7 @@ const [quotationPrices, setQuotationPrices] = useState<
                         className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#1B2A4A] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#24385f]"
                       >
                         <FileText className="size-4" />
-                        Create Quotation
+                        {existingQuotation ? "Edit Quotation" : "Create Quotation"}
                       </button>
                     )}
                   </div>
@@ -845,22 +864,28 @@ const [quotationPrices, setQuotationPrices] = useState<
 
                         <button
                           type="button"
-                          onClick={handleCreateQuotation}
+                          onClick={() => handleCreateQuotation(false)}
                           disabled={quotationLoading}
                           className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#1B2A4A] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#24385f] disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {quotationLoading ? (
                             <>
                               <Loader2 className="size-4 animate-spin" />
-                              Creating...
+                              Saving...
                             </>
                           ) : (
                             <>
                               <FileText className="size-4" />
-                              Create Quotation
+                              {existingQuotation ? "Save Changes" : "Create Quotation"}
                             </>
                           )}
                         </button>
+                        {existingQuotation && (
+                          <button type="button" onClick={() => handleCreateQuotation(true)} disabled={quotationLoading}
+                            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#1B2A4A] px-5 py-2.5 text-sm font-medium text-[#1B2A4A] disabled:opacity-60">
+                            {quotationLoading ? "Saving..." : "Save & Resend"}
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
