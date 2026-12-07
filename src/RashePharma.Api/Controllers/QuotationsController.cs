@@ -216,10 +216,7 @@ public class QuotationsController : ControllerBase
         int id,
         UpdateQuotationStatusDto dto)
     {
-        var updated =
-            await _quotationService.UpdateStatusAsync(
-                id,
-                dto);
+
 
         try
         {
