@@ -401,12 +401,19 @@ public class QuotationService : IQuotationService
 
     public async Task<QuotationDetailsDto?> UpdateAndResendAsync(int id, UpdateQuotationDto dto)
     {
-        var saved = await UpdateAsync(id, dto);
-        if (saved == null) return null;
+        var quotation = await _quotationRepository.GetByIdAsync(id);
+        if (quotation == null) return null;
+
         var notification = await _emailNotificationRepository.GetByQuotationAndTypeAsync(id, "Quotation");
-        if (notification == null) throw new InvalidOperationException("Quotation email notification was not found. Changes were saved, but resend was not queued.");
-        if (string.Equals(notification.Status, "Processing", StringComparison.OrdinalIgnoreCase) || string.Equals(notification.Status, "Pending", StringComparison.OrdinalIgnoreCase))
+        if (notification == null)
+            throw new InvalidOperationException("Quotation email notification was not found. Changes were not saved and resend was not queued.");
+        if (string.Equals(notification.Status, "Processing", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(notification.Status, "Pending", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Quotation email is already queued or processing. Wait for the current attempt before resending.");
+
+        var updated = await UpdateAsync(id, dto);
+        if (updated == null) return null;
+
         notification.Status = "Pending";
         notification.AttemptCount = 0;
         notification.LastAttemptAt = null;
