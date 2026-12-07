@@ -346,6 +346,10 @@ public class ApplicationDbContext : DbContext
         // =====================================================
 
         modelBuilder.Entity<Quotation>()
+            .HasIndex(q => q.EnquiryId)
+            .IsUnique();
+
+        modelBuilder.Entity<Quotation>()
             .HasOne(q => q.Enquiry)
             .WithMany()
             .HasForeignKey(q => q.EnquiryId)
