@@ -173,6 +173,36 @@ public class QuotationsController : ControllerBase
     }
 
     [Authorize(Roles = "Admin")]
+    [HttpPut("{id:int}")]
+    public async Task<ActionResult<QuotationDetailsDto>> Update(int id, UpdateQuotationDto dto)
+    {
+        try
+        {
+            var result = await _quotationService.UpdateAsync(id, dto);
+            return result == null ? NotFound() : Ok(result);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPut("{id:int}/resend")]
+    public async Task<ActionResult<QuotationDetailsDto>> UpdateAndResend(int id, UpdateQuotationDto dto)
+    {
+        try
+        {
+            var result = await _quotationService.UpdateAndResendAsync(id, dto);
+            return result == null ? NotFound() : Ok(result);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+    }
+
+    [Authorize(Roles = "Admin")]
     [HttpPatch("{id:int}/status")]
     public async Task<IActionResult> UpdateStatus(
         int id,

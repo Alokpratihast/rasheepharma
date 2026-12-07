@@ -1,6 +1,7 @@
 import { apiClient } from "@/lib/api/client";
 import type {
   CreateQuotation,
+  UpdateQuotation,
   QuotationDetails,
   QuotationList,
 } from "@/types/quotation";
@@ -30,6 +31,14 @@ export const quotationService = {
         token,
       },
     );
+  },
+
+  async update(id: number, data: UpdateQuotation, token: string): Promise<QuotationDetails> {
+    return apiClient<QuotationDetails>(`${QUOTATION_ENDPOINT}/${id}`, { method: "PUT", token, body: JSON.stringify(data) });
+  },
+
+  async updateAndResend(id: number, data: UpdateQuotation, token: string): Promise<QuotationDetails> {
+    return apiClient<QuotationDetails>(`${QUOTATION_ENDPOINT}/${id}/resend`, { method: "PUT", token, body: JSON.stringify(data) });
   },
 
   async getById(

@@ -1238,7 +1238,8 @@ namespace RashePharma.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("EnquiryId");
+                    b.HasIndex("EnquiryId")
+                        .IsUnique();
 
                     b.HasIndex("QuoteNumber")
                         .IsUnique();

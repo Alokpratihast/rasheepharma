@@ -82,6 +82,10 @@ public class EnquiryService : IEnquiryService
         if (dto.Items == null)
             throw new InvalidOperationException("Enquiry items cannot be null.");
 
+        if (dto.Items.Count == 0)
+            throw new InvalidOperationException(
+                "An enquiry must contain at least one product item.");
+
         if (dto.Items.Count > MaxEnquiryItems)
             throw new InvalidOperationException(
                 $"An enquiry cannot contain more than {MaxEnquiryItems} items.");
@@ -160,6 +164,17 @@ public class EnquiryService : IEnquiryService
             };
 
             await _emailNotificationRepository.AddAsync(emailNotification);
+
+            var customerAcknowledgement = new EmailNotification
+            {
+                Enquiry = enquiry,
+                Type = "EnquiryAcknowledgement",
+                Status = "Pending",
+                AttemptCount = 0,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            await _emailNotificationRepository.AddAsync(customerAcknowledgement);
             await _unitOfWork.SaveChangesAsync();
             await transaction.CommitAsync();
         }
