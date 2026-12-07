@@ -108,7 +108,15 @@ const [quotationPrices, setQuotationPrices] = useState<
       try {
         setLoading(true);
         setError("");
-        resetQuotationForm();
+        setShowQuotationForm(false);
+        setQuotationLoading(false);
+        setQuotationError("");
+        setQuotationSuccess("");
+        setExistingQuotation(null);
+        setQuotationCurrency("USD");
+        setQuotationValidUntil("");
+        setQuotationNotes("");
+        setQuotationPrices({});
         const details = await enquiryService.getById(id, token);
         setSelectedEnquiry(details);
 
