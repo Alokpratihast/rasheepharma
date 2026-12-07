@@ -34,6 +34,10 @@ public interface IQuotationService
         CreateQuotationDto dto,
         int userId);
 
+    Task<QuotationDetailsDto?> UpdateAsync(int id, UpdateQuotationDto dto);
+
+    Task<QuotationDetailsDto?> UpdateAndResendAsync(int id, UpdateQuotationDto dto);
+
     Task<bool> UpdateStatusAsync(
         int id,
         UpdateQuotationStatusDto dto);
