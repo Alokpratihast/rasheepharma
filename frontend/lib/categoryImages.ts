@@ -19,5 +19,5 @@ function normalize(value: string) {
 
 export function getCategoryImage(name: string): string | null {
   const file = IMAGE_MAP[normalize(name)];
-  return file ? `/images/categories/${file}.png` : null;
+  return file ? `/images/categories/${file}.svg` : null;
 }
