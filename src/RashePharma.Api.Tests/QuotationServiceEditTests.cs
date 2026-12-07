@@ -64,6 +64,7 @@ public sealed class QuotationServiceEditTests
     {
         var quotation = QuotationFixture(EnquiryFixture());
         _quotations.Setup(x => x.GetByIdAsync(quotation.Id)).ReturnsAsync(quotation);
+        _variants.Setup(x => x.GetByIdAsync(31)).ReturnsAsync(VariantFixture());
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => _service.UpdateAsync(quotation.Id, UpdateDto(0m)));
