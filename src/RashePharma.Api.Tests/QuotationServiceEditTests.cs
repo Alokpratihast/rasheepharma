@@ -82,14 +82,15 @@ public sealed class QuotationServiceEditTests
             Id = 777, QuotationId = quotation.Id, Type = "Quotation",
             Status = "Sent", AttemptCount = 2, SentAt = DateTime.UtcNow
         };
-        _quotations.SetupSequence(x => x.GetByIdAsync(quotation.Id))
-            .ReturnsAsync(quotation).ReturnsAsync(quotation).ReturnsAsync(quotation);
+        _quotations.Setup(x => x.GetByIdAsync(quotation.Id)).ReturnsAsync(quotation);
         _variants.Setup(x => x.GetByIdAsync(31)).ReturnsAsync(VariantFixture());
         _notifications.Setup(x => x.GetByQuotationAndTypeAsync(quotation.Id, "Quotation"))
             .ReturnsAsync(notification);
 
-        await _service.UpdateAndResendAsync(quotation.Id, UpdateDto(23m));
+        var result = await _service.UpdateAndResendAsync(quotation.Id, UpdateDto(23m));
 
+        Assert.NotNull(result);
+        Assert.Equal(quotation.Id, result.Id);
         Assert.Equal(777, notification.Id);
         Assert.Equal("Pending", notification.Status);
         Assert.Equal(0, notification.AttemptCount);
