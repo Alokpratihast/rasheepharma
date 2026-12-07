@@ -17,6 +17,7 @@ public class EmailNotificationService : IEmailNotificationService
     private const string OrderInvoiceType = "OrderInvoice";
     private const string QuotationType = "Quotation";
     private const string EnquiryType = "Enquiry";
+    private const string EnquiryAcknowledgementType = "EnquiryAcknowledgement";
 
     private readonly IEmailNotificationRepository _notificationRepository;
     private readonly IOrderRepository _orderRepository;
@@ -152,6 +153,15 @@ IConfiguration configuration)
                     StringComparison.OrdinalIgnoreCase))
             {
                 await ProcessEnquiryAsync(notification);
+                return;
+            }
+
+            if (string.Equals(
+                    notification.Type,
+                    EnquiryAcknowledgementType,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                await ProcessEnquiryAcknowledgementAsync(notification);
                 return;
             }
 
@@ -352,9 +362,19 @@ IConfiguration configuration)
         notification.SentAt = DateTime.UtcNow;
         notification.ErrorMessage = null;
 
-        await _notificationRepository
-            .UpdateAsync(notification);
+        quotation.Status = "Sent";
+        quotation.UpdatedAt = DateTime.UtcNow;
+        await _quotationRepository.UpdateAsync(quotation);
 
+        if (string.Equals(quotation.Enquiry.Status, "Pending", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(quotation.Enquiry.Status, "Contacted", StringComparison.OrdinalIgnoreCase))
+        {
+            quotation.Enquiry.Status = "Quoted";
+            quotation.Enquiry.UpdatedAt = DateTime.UtcNow;
+            await _enquiryRepository.UpdateAsync(quotation.Enquiry);
+        }
+
+        await _notificationRepository.UpdateAsync(notification);
         await _unitOfWork.SaveChangesAsync();
 
         _logger.LogInformation(
@@ -362,6 +382,67 @@ IConfiguration configuration)
             notification.Id,
             quotation.Id,
             quotation.QuoteNumber);
+    }
+
+    private async Task ProcessEnquiryAcknowledgementAsync(
+        EmailNotification notification)
+    {
+        if (!notification.EnquiryId.HasValue)
+        {
+            throw new InvalidOperationException(
+                $"EnquiryId is required for notification {notification.Id}.");
+        }
+
+        var enquiry = await _enquiryRepository.GetByIdAsync(notification.EnquiryId.Value);
+        if (enquiry == null)
+        {
+            throw new InvalidOperationException(
+                $"Enquiry {notification.EnquiryId.Value} was not found.");
+        }
+
+        var customerEmail = enquiry.Email?.Trim();
+        if (string.IsNullOrWhiteSpace(customerEmail))
+        {
+            throw new InvalidOperationException(
+                $"Customer email is missing for enquiry {enquiry.EnquiryNumber}.");
+        }
+
+        var customerName = string.IsNullOrWhiteSpace(enquiry.CustomerName)
+            ? "Customer"
+            : enquiry.CustomerName.Trim();
+
+        var safeCustomerName = WebUtility.HtmlEncode(customerName);
+        var safeEnquiryNumber = WebUtility.HtmlEncode(enquiry.EnquiryNumber);
+        var companyName = WebUtility.HtmlEncode(
+            _configuration["Company:Name"] ?? "Rashe Pharma");
+
+        var subject = $"We received your enquiry {enquiry.EnquiryNumber}";
+        var htmlBody = $"""
+            <p>Hello {safeCustomerName},</p>
+            <p>Thank you for contacting {companyName}. We have received your enquiry.</p>
+            <p><strong>Enquiry reference:</strong> {safeEnquiryNumber}</p>
+            <p>Our team will review your requirements and get back to you.</p>
+            <p>Regards,<br />{companyName}</p>
+            """;
+
+        await _emailService.SendAsync(
+            customerEmail,
+            customerName,
+            subject,
+            htmlBody);
+
+        notification.Status = "Sent";
+        notification.SentAt = DateTime.UtcNow;
+        notification.ErrorMessage = null;
+
+        await _notificationRepository.UpdateAsync(notification);
+        await _unitOfWork.SaveChangesAsync();
+
+        _logger.LogInformation(
+            "Customer enquiry acknowledgement sent. NotificationId: {NotificationId}, EnquiryId: {EnquiryId}, EnquiryNumber: {EnquiryNumber}",
+            notification.Id,
+            enquiry.Id,
+            enquiry.EnquiryNumber);
     }
 
     private async Task ProcessEnquiryAsync(
