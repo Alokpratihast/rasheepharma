@@ -290,6 +290,11 @@ function EnquiryFormContent({
     setSuccess("");
 
     const completedRows = rows.filter((row) => row.productId || row.variantId);
+    if (completedRows.length === 0) {
+      setError("Please add at least one product to your enquiry.");
+      return;
+    }
+
     const invalidRow = completedRows.find(
       (row) => !row.productId || !row.variantId || row.variantsLoading ||
         !row.variants.some((variant) => String(variant.id) === row.variantId),
