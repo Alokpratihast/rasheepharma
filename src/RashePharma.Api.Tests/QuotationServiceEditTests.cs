@@ -20,12 +20,40 @@ public sealed class QuotationServiceEditTests
     private readonly QuotationService _service;
 
     public QuotationServiceEditTests()
-    {
-        _service = new QuotationService(_quotations.Object, _enquiries.Object, _variants.Object,
-            _notifications.Object, _unitOfWork.Object, _email.Object);
-        _unitOfWork.Setup(x => x.SaveChangesAsync()).ReturnsAsync(1);
-        _quotations.Setup(x => x.UpdateAsync(It.IsAny<Quotation>())).Returns(Task.CompletedTask);
-    }
+{
+    _service = new QuotationService(
+        _quotations.Object,
+        _enquiries.Object,
+        _variants.Object,
+        _notifications.Object,
+        _unitOfWork.Object,
+        _email.Object);
+
+    _unitOfWork.Setup(x => x.SaveChangesAsync()).ReturnsAsync(1);
+
+    _quotations
+        .Setup(x => x.UpdateAsync(It.IsAny<Quotation>()))
+        .Returns(Task.CompletedTask);
+
+    // Mock database transaction
+    var transaction = new Mock<ITransaction>();
+
+    transaction
+        .Setup(x => x.CommitAsync())
+        .Returns(Task.CompletedTask);
+
+    transaction
+        .Setup(x => x.RollbackAsync())
+        .Returns(Task.CompletedTask);
+
+    transaction
+        .Setup(x => x.DisposeAsync())
+        .Returns(ValueTask.CompletedTask);
+
+    _unitOfWork
+        .Setup(x => x.BeginTransactionAsync())
+        .ReturnsAsync(transaction.Object);
+}
 
     [Fact]
     public async Task CreateAsync_WhenQuotationAlreadyExists_RejectsDuplicateAndDoesNotSend()

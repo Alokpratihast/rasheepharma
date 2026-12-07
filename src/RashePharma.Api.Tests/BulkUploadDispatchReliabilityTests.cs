@@ -244,6 +244,27 @@ public sealed class BulkUploadDispatchReliabilityTests
         Assert.Equal(TimeSpan.Zero, wait);
     }
 
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 2)]
+    [InlineData(2, 4)]
+    [InlineData(3, 8)]
+    [InlineData(4, 16)]
+    [InlineData(5, 30)]
+    [InlineData(10, 30)]
+    public void RabbitMqReconnectDelay_UsesExponentialBackoffWithThirtySecondCap(
+        int attempt,
+        int expectedSeconds)
+    {
+        var method = typeof(BulkUploadRabbitMqConsumer).GetMethod(
+            "CalculateReconnectDelay",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+
+        var delay = (TimeSpan)method.Invoke(null, [attempt])!;
+
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), delay);
+    }
+
     private static ServiceProvider CreateConsumerProvider(
         IBulkUploadRepository repository,
         IBulkUploadService? bulkUploadService = null)

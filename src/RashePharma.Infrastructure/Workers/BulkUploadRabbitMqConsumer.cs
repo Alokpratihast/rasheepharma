@@ -39,22 +39,76 @@ public sealed class BulkUploadRabbitMqConsumer : BackgroundService
             _options.Host,
             _options.Port);
 
+        var retryAttempt = 0;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await RunConsumerSessionAsync(stoppingToken);
+                if (stoppingToken.IsCancellationRequested)
+                    break;
+
+                throw new InvalidOperationException("RabbitMQ consumer session ended unexpectedly.");
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception exception)
+            {
+                var delay = CalculateReconnectDelay(retryAttempt++);
+                _logger.LogError(
+                    exception,
+                    "RabbitMQ consumer connection/session failed. Reconnecting in {DelaySeconds} seconds. Attempt={Attempt}.",
+                    delay.TotalSeconds,
+                    retryAttempt);
+
+                try
+                {
+                    await Task.Delay(delay, stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    internal static TimeSpan CalculateReconnectDelay(int attempt)
+    {
+        var exponent = Math.Clamp(attempt, 0, 5);
+        return TimeSpan.FromSeconds(Math.Min(30, Math.Pow(2, exponent)));
+    }
+
+    private async Task RunConsumerSessionAsync(CancellationToken stoppingToken)
+    {
         var connection = await RabbitMqBulkUploadPublisher
             .CreateFactory(_options)
             .CreateConnectionAsync(stoppingToken);
+
         await using (connection)
-        await using (var channel = await connection.CreateChannelAsync(cancellationToken: stoppingToken))
+        using (var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken))
+        await using (var channel = await connection.CreateChannelAsync(cancellationToken: sessionCts.Token))
         {
-            await RabbitMqTopology.DeclareAsync(channel, _options, stoppingToken);
-            await channel.BasicQosAsync(0, 1, global: false, cancellationToken: stoppingToken);
+            connection.ConnectionShutdownAsync += (_, _) =>
+            {
+                if (!stoppingToken.IsCancellationRequested)
+                    sessionCts.Cancel();
+
+                return Task.CompletedTask;
+            };
+
+            await RabbitMqTopology.DeclareAsync(channel, _options, sessionCts.Token);
+            await channel.BasicQosAsync(0, 1, global: false, cancellationToken: sessionCts.Token);
 
             var consumer = new AsyncEventingBasicConsumer(channel);
-            consumer.ReceivedAsync += (_, args) => HandleMessageAsync(args, channel, stoppingToken);
+            consumer.ReceivedAsync += (_, args) => HandleMessageAsync(args, channel, sessionCts.Token);
             var consumerTag = await channel.BasicConsumeAsync(
                 queue: _options.BulkUploadQueueName,
                 autoAck: false,
                 consumer: consumer,
-                cancellationToken: stoppingToken);
+                cancellationToken: sessionCts.Token);
 
             _logger.LogInformation(
                 "Bulk upload RabbitMQ consumer registered. ConsumerTag={ConsumerTag}, Queue={QueueName}, Prefetch=1.",
@@ -63,16 +117,25 @@ public sealed class BulkUploadRabbitMqConsumer : BackgroundService
 
             try
             {
-                await Task.Delay(Timeout.Infinite, stoppingToken);
+                await Task.Delay(Timeout.Infinite, sessionCts.Token);
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (sessionCts.IsCancellationRequested)
             {
-                // Host is stopping.
+                // Reconnect when RabbitMQ shuts down; exit cleanly when the host stops.
             }
             finally
             {
                 if (channel.IsOpen)
-                    await channel.BasicCancelAsync(consumerTag, cancellationToken: CancellationToken.None);
+                {
+                    try
+                    {
+                        await channel.BasicCancelAsync(consumerTag, cancellationToken: CancellationToken.None);
+                    }
+                    catch (Exception exception)
+                    {
+                        _logger.LogDebug(exception, "Could not cancel RabbitMQ consumer during session shutdown.");
+                    }
+                }
             }
         }
     }

@@ -34,25 +34,13 @@ public class QuotationService : IQuotationService
 
 
 
-    private static readonly HashSet<string> AllowedStatuses =
-
+    private static readonly HashSet<string> CustomerDecisionStatuses =
         new(StringComparer.OrdinalIgnoreCase)
-
         {
-
-            "Draft",
-
-            "Sent",
-
             "Accepted",
-
             "Rejected",
-
             "Expired"
-
         };
-
-
 
     private static readonly HashSet<string> AllowedCurrencies =
 
@@ -373,13 +361,82 @@ public class QuotationService : IQuotationService
 
     public async Task<QuotationDetailsDto?> UpdateAsync(int id, UpdateQuotationDto dto)
     {
-        if (dto == null) throw new ArgumentNullException(nameof(dto));
-        var currency = ValidateQuotationHeader(dto.Currency, dto.ValidUntil, dto.Notes);
+        ArgumentNullException.ThrowIfNull(dto);
+
         var quotation = await _quotationRepository.GetByIdAsync(id);
-        if (quotation == null) return null;
-        if (new[] { "Accepted", "Rejected", "Expired" }.Contains(quotation.Status, StringComparer.OrdinalIgnoreCase))
+        if (quotation == null)
+            return null;
+
+        await ApplyQuotationUpdateAsync(quotation, dto);
+        await _quotationRepository.UpdateAsync(quotation);
+        await _unitOfWork.SaveChangesAsync();
+
+        var updated = await _quotationRepository.GetByIdAsync(id);
+        return updated == null ? null : MapToDetailsDto(updated);
+    }
+
+    public async Task<QuotationDetailsDto?> UpdateAndResendAsync(int id, UpdateQuotationDto dto)
+    {
+        ArgumentNullException.ThrowIfNull(dto);
+
+        var quotation = await _quotationRepository.GetByIdAsync(id);
+        if (quotation == null)
+            return null;
+
+        var notification = await _emailNotificationRepository.GetByQuotationAndTypeAsync(id, "Quotation");
+        if (notification == null)
+            throw new InvalidOperationException(
+                "Quotation email notification was not found. Changes were not saved and resend was not queued.");
+
+        if (string.Equals(notification.Status, "Processing", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(notification.Status, "Pending", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Quotation email is already queued or processing. Wait for the current attempt before resending.");
+        }
+
+        await using var transaction = await _unitOfWork.BeginTransactionAsync();
+        try
+        {
+            await ApplyQuotationUpdateAsync(quotation, dto);
+
+            notification.Status = "Pending";
+            notification.AttemptCount = 0;
+            notification.LastAttemptAt = null;
+            notification.SentAt = null;
+            notification.ErrorMessage = null;
+            notification.CreatedAt = DateTime.UtcNow;
+
+            await _quotationRepository.UpdateAsync(quotation);
+            await _emailNotificationRepository.UpdateAsync(notification);
+            await _unitOfWork.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
+
+        // Email delivery is deliberately outside the database transaction.
+        await _emailNotificationService.ProcessPendingNotificationsAsync(10);
+        return await GetByIdForAdminAsync(id);
+    }
+
+    private async Task ApplyQuotationUpdateAsync(Quotation quotation, UpdateQuotationDto dto)
+    {
+        var currency = ValidateQuotationHeader(dto.Currency, dto.ValidUntil, dto.Notes);
+
+        if (new[] { "Accepted", "Rejected", "Expired" }
+            .Contains(quotation.Status, StringComparer.OrdinalIgnoreCase))
+        {
             throw new InvalidOperationException("A quotation in its current status cannot be edited.");
-        var enquiry = quotation.Enquiry ?? await _enquiryRepository.GetByIdAsync(quotation.EnquiryId) ?? throw new InvalidOperationException("Enquiry not found.");
+        }
+
+        var enquiry = quotation.Enquiry ??
+            await _enquiryRepository.GetByIdAsync(quotation.EnquiryId) ??
+            throw new InvalidOperationException("Enquiry not found.");
+
         var replacements = await BuildQuotationItemsAsync(enquiry, dto.Items);
         foreach (var current in quotation.Items)
         {
@@ -388,121 +445,45 @@ public class QuotationService : IQuotationService
             current.UnitPrice = replacement.UnitPrice;
             current.TotalPrice = replacement.TotalPrice;
         }
+
         quotation.Currency = currency;
         quotation.ValidUntil = dto.ValidUntil;
         quotation.Notes = dto.Notes?.Trim();
         quotation.TotalAmount = quotation.Items.Sum(x => x.TotalPrice);
         quotation.UpdatedAt = DateTime.UtcNow;
-        await _quotationRepository.UpdateAsync(quotation);
-        await _unitOfWork.SaveChangesAsync();
-        var updated = await _quotationRepository.GetByIdAsync(id);
-        return updated == null ? null : MapToDetailsDto(updated);
     }
 
-    public async Task<QuotationDetailsDto?> UpdateAndResendAsync(int id, UpdateQuotationDto dto)
+    public async Task<bool> UpdateStatusAsync(int id, UpdateQuotationStatusDto dto)
     {
-        var quotation = await _quotationRepository.GetByIdAsync(id);
-        if (quotation == null) return null;
-
-        var notification = await _emailNotificationRepository.GetByQuotationAndTypeAsync(id, "Quotation");
-        if (notification == null)
-            throw new InvalidOperationException("Quotation email notification was not found. Changes were not saved and resend was not queued.");
-        if (string.Equals(notification.Status, "Processing", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(notification.Status, "Pending", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Quotation email is already queued or processing. Wait for the current attempt before resending.");
-
-        var updated = await UpdateAsync(id, dto);
-        if (updated == null) return null;
-
-        notification.Status = "Pending";
-        notification.AttemptCount = 0;
-        notification.LastAttemptAt = null;
-        notification.SentAt = null;
-        notification.ErrorMessage = null;
-        notification.CreatedAt = DateTime.UtcNow;
-        await _emailNotificationRepository.UpdateAsync(notification);
-        await _unitOfWork.SaveChangesAsync();
-        await _emailNotificationService.ProcessPendingNotificationsAsync(10);
-        return await GetByIdForAdminAsync(id);
-    }
-
-    public async Task<bool> UpdateStatusAsync(
-
-        int id,
-
-        UpdateQuotationStatusDto dto)
-
-    {
-
-        if (dto == null)
-
-        {
-
-            throw new ArgumentNullException(nameof(dto));
-
-        }
-
-
+        ArgumentNullException.ThrowIfNull(dto);
 
         if (string.IsNullOrWhiteSpace(dto.Status))
-
-        {
-
-            throw new InvalidOperationException(
-
-                "Quotation status is required.");
-
-        }
-
-
+            throw new InvalidOperationException("Quotation status is required.");
 
         var status = dto.Status.Trim();
-
-
-
-        if (!AllowedStatuses.Contains(status))
-
+        if (!CustomerDecisionStatuses.Contains(status))
         {
-
             throw new InvalidOperationException(
-
-                $"Invalid quotation status: {dto.Status}");
-
+                $"Invalid quotation status: {dto.Status}. Only Accepted, Rejected, or Expired can be set manually.");
         }
 
-
-
-        var quotation =
-
-            await _quotationRepository.GetByIdAsync(id);
-
-
-
+        var quotation = await _quotationRepository.GetByIdAsync(id);
         if (quotation == null)
-
             return false;
 
-
+        if (!string.Equals(quotation.Status, "Sent", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Quotation status can only be changed after the quotation has been sent. Current status: {quotation.Status}.");
+        }
 
         quotation.Status = status;
-
         quotation.UpdatedAt = DateTime.UtcNow;
-
-
-
         await _quotationRepository.UpdateAsync(quotation);
-
-
-
         await _unitOfWork.SaveChangesAsync();
 
-
-
         return true;
-
     }
-
-
 
     private static string GenerateQuoteNumber()
 
