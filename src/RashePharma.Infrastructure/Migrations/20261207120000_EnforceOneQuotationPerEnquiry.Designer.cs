@@ -3,6 +3,7 @@ using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using RashePharma.Infrastructure.Data;
 
@@ -11,6 +12,7 @@ using RashePharma.Infrastructure.Data;
 namespace RashePharma.Infrastructure.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
+    [Migration("20261207120000_EnforceOneQuotationPerEnquiry")]
     partial class EnforceOneQuotationPerEnquiry
     {
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
