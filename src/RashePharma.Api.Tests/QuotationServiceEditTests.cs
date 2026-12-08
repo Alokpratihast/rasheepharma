@@ -75,6 +75,7 @@ public sealed class QuotationServiceEditTests
     {
         var quotation = QuotationFixture(EnquiryFixture());
         _quotations.Setup(x => x.GetByIdAsync(quotation.Id)).ReturnsAsync(quotation);
+        _enquiries.Setup(x => x.GetByIdAsync(quotation.EnquiryId)).ReturnsAsync(quotation.Enquiry!);
         _variants.Setup(x => x.GetByIdAsync(31)).ReturnsAsync(VariantFixture());
 
         var result = await _service.UpdateAsync(quotation.Id, UpdateDto(22m));
@@ -92,6 +93,7 @@ public sealed class QuotationServiceEditTests
     {
         var quotation = QuotationFixture(EnquiryFixture());
         _quotations.Setup(x => x.GetByIdAsync(quotation.Id)).ReturnsAsync(quotation);
+        _enquiries.Setup(x => x.GetByIdAsync(quotation.EnquiryId)).ReturnsAsync(quotation.Enquiry!);
         _variants.Setup(x => x.GetByIdAsync(31)).ReturnsAsync(VariantFixture());
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -111,6 +113,7 @@ public sealed class QuotationServiceEditTests
             Status = "Sent", AttemptCount = 2, SentAt = DateTime.UtcNow
         };
         _quotations.Setup(x => x.GetByIdAsync(quotation.Id)).ReturnsAsync(quotation);
+        _enquiries.Setup(x => x.GetByIdAsync(quotation.EnquiryId)).ReturnsAsync(quotation.Enquiry!);
         _variants.Setup(x => x.GetByIdAsync(31)).ReturnsAsync(VariantFixture());
         _notifications.Setup(x => x.GetByQuotationAndTypeAsync(quotation.Id, "Quotation"))
             .ReturnsAsync(notification);
@@ -135,6 +138,7 @@ public sealed class QuotationServiceEditTests
             Status = "Processing", AttemptCount = 1
         };
         _quotations.Setup(x => x.GetByIdAsync(quotation.Id)).ReturnsAsync(quotation);
+        _enquiries.Setup(x => x.GetByIdAsync(quotation.EnquiryId)).ReturnsAsync(quotation.Enquiry!);
         _variants.Setup(x => x.GetByIdAsync(31)).ReturnsAsync(VariantFixture());
         _notifications.Setup(x => x.GetByQuotationAndTypeAsync(quotation.Id, "Quotation"))
             .ReturnsAsync(notification);
