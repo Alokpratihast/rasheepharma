@@ -433,8 +433,9 @@ public class QuotationService : IQuotationService
             throw new InvalidOperationException("A quotation in its current status cannot be edited.");
         }
 
-        var enquiry = quotation.Enquiry ??
-            await _enquiryRepository.GetByIdAsync(quotation.EnquiryId) ??
+        // Load the enquiry explicitly with its Items collection. The QuotationRepository
+        // includes the Enquiry navigation, but does not include Enquiry.Items.
+        var enquiry = await _enquiryRepository.GetByIdAsync(quotation.EnquiryId) ??
             throw new InvalidOperationException("Enquiry not found.");
 
         var replacements = await BuildQuotationItemsAsync(enquiry, dto.Items);

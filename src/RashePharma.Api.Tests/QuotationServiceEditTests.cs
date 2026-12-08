@@ -71,10 +71,17 @@ public sealed class QuotationServiceEditTests
     }
 
     [Fact]
-    public async Task UpdateAsync_PreservesQuotationAndItemIds_AndDoesNotResend()
+    public async Task UpdateAsync_LoadsEnquiryItems_WhenQuotationEnquiryNavigationIsIncomplete()
     {
-        var quotation = QuotationFixture(EnquiryFixture());
+        // Reproduce the repository shape: Quotation.Enquiry is included, but Enquiry.Items is not.
+        var incompleteEnquiry = EnquiryFixture();
+        incompleteEnquiry.Items = new List<EnquiryItem>();
+
+        var quotation = QuotationFixture(incompleteEnquiry);
+        var completeEnquiry = EnquiryFixture();
+
         _quotations.Setup(x => x.GetByIdAsync(quotation.Id)).ReturnsAsync(quotation);
+        _enquiries.Setup(x => x.GetByIdAsync(quotation.EnquiryId)).ReturnsAsync(completeEnquiry);
         _variants.Setup(x => x.GetByIdAsync(31)).ReturnsAsync(VariantFixture());
 
         var result = await _service.UpdateAsync(quotation.Id, UpdateDto(22m));
@@ -84,6 +91,7 @@ public sealed class QuotationServiceEditTests
         Assert.Equal("QUO-KEEP-ME", result.QuoteNumber);
         Assert.Equal(901, Assert.Single(quotation.Items).Id);
         Assert.Equal(22m, Assert.Single(quotation.Items).UnitPrice);
+        _enquiries.Verify(x => x.GetByIdAsync(quotation.EnquiryId), Times.Once);
         _email.Verify(x => x.ProcessPendingNotificationsAsync(It.IsAny<int>()), Times.Never);
     }
 
@@ -92,6 +100,7 @@ public sealed class QuotationServiceEditTests
     {
         var quotation = QuotationFixture(EnquiryFixture());
         _quotations.Setup(x => x.GetByIdAsync(quotation.Id)).ReturnsAsync(quotation);
+        _enquiries.Setup(x => x.GetByIdAsync(quotation.EnquiryId)).ReturnsAsync(quotation.Enquiry!);
         _variants.Setup(x => x.GetByIdAsync(31)).ReturnsAsync(VariantFixture());
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -111,6 +120,7 @@ public sealed class QuotationServiceEditTests
             Status = "Sent", AttemptCount = 2, SentAt = DateTime.UtcNow
         };
         _quotations.Setup(x => x.GetByIdAsync(quotation.Id)).ReturnsAsync(quotation);
+        _enquiries.Setup(x => x.GetByIdAsync(quotation.EnquiryId)).ReturnsAsync(quotation.Enquiry!);
         _variants.Setup(x => x.GetByIdAsync(31)).ReturnsAsync(VariantFixture());
         _notifications.Setup(x => x.GetByQuotationAndTypeAsync(quotation.Id, "Quotation"))
             .ReturnsAsync(notification);
@@ -135,6 +145,7 @@ public sealed class QuotationServiceEditTests
             Status = "Processing", AttemptCount = 1
         };
         _quotations.Setup(x => x.GetByIdAsync(quotation.Id)).ReturnsAsync(quotation);
+        _enquiries.Setup(x => x.GetByIdAsync(quotation.EnquiryId)).ReturnsAsync(quotation.Enquiry!);
         _variants.Setup(x => x.GetByIdAsync(31)).ReturnsAsync(VariantFixture());
         _notifications.Setup(x => x.GetByQuotationAndTypeAsync(quotation.Id, "Quotation"))
             .ReturnsAsync(notification);
