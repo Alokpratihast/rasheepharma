@@ -16,6 +16,8 @@ public class Category
 
     public DateTime? UpdatedAt { get; set; }
 
+    public string? ImageStorageKey { get; set; }
+
     // Parent Category
     public int? ParentCategoryId { get; set; }
 

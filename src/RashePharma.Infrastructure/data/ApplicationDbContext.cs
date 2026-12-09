@@ -133,6 +133,10 @@ public class ApplicationDbContext : DbContext
         // =====================================================
 
         modelBuilder.Entity<Category>()
+            .Property(c => c.ImageStorageKey)
+            .HasMaxLength(2048);
+
+        modelBuilder.Entity<Category>()
             .HasOne(c => c.ParentCategory)
             .WithMany(c => c.Children)
             .HasForeignKey(c => c.ParentCategoryId)
