@@ -73,7 +73,7 @@ public class CategoriesController : ControllerBase
 
     [Authorize(Roles = "Admin")]
     [HttpPost("{id:int}/image")]
-    [RequestSizeLimit(5 * 1024 * 1024)]
+    [RequestSizeLimit(6 * 1024 * 1024)]
     public async Task<ActionResult<CategoryDetailsDto>> UploadImage(int id, IFormFile? file)
     {
         if (file == null || file.Length == 0) return BadRequest(new { message = "Image file is required." });
