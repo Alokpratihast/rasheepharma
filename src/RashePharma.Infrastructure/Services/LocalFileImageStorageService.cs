@@ -2,7 +2,7 @@ using RashePharma.Application.Interfaces.Services;
 
 namespace RashePharma.Infrastructure.Services;
 
-public class LocalFileImageStorageService : IImageStorageService
+public class LocalFileImageStorageService : IImageStorageService, ICategoryImageStorageService
 {
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
