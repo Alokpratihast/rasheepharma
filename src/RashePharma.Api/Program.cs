@@ -602,6 +602,8 @@ builder.Services.AddSingleton(sp => new LocalFileStorageRoot(
 
 builder.Services.AddScoped<IImageStorageService>(sp => new LocalFileImageStorageService(
     sp.GetRequiredService<LocalFileStorageRoot>(), "products"));
+builder.Services.AddScoped<ICategoryImageStorageService>(sp => new LocalFileImageStorageService(
+    sp.GetRequiredService<LocalFileStorageRoot>(), "categories"));
 
 builder.Services.AddScoped<IBlogImageStorageService, LocalFileBlogImageStorageService>();
 
