@@ -10,13 +10,16 @@ public class CategoryService : ICategoryService
 {
     private readonly ICategoryRepository _categoryRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ICategoryImageStorageService? _imageStorage;
 
     public CategoryService(
         ICategoryRepository categoryRepository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        ICategoryImageStorageService? imageStorage = null)
     {
         _categoryRepository = categoryRepository;
         _unitOfWork = unitOfWork;
+        _imageStorage = imageStorage;
     }
 
     public async Task<List<CategoryListDto>> GetAllAsync()
@@ -31,7 +34,8 @@ public class CategoryService : ICategoryService
             IsActive = c.IsActive,
             Description = c.Description,
             ParentCategoryId = c.ParentCategoryId,
-            ParentCategoryName = c.ParentCategory?.Name
+            ParentCategoryName = c.ParentCategory?.Name,
+            ImageUrl = string.IsNullOrWhiteSpace(c.ImageStorageKey) ? null : $"/api/Categories/{c.Id}/image"
 
         }).ToList();
     }
@@ -170,6 +174,60 @@ public class CategoryService : ICategoryService
     return true;
 }
 
+
+    public async Task<CategoryDetailsDto?> UploadImageAsync(int id, Stream stream, string fileName, string? contentType)
+    {
+        var category = await _categoryRepository.GetByIdAsync(id);
+        if (category == null) return null;
+        if (_imageStorage == null) throw new InvalidOperationException("Category image storage is not configured.");
+        var extension = Path.GetExtension(fileName).ToLowerInvariant();
+        if (extension is not (".jpg" or ".jpeg" or ".png"))
+            throw new ArgumentException("Only JPG, JPEG and PNG images are supported.");
+        if (!stream.CanSeek || stream.Length <= 0 || stream.Length > 5 * 1024 * 1024)
+            throw new ArgumentException("Image size must be between 1 byte and 5 MB.");
+        var position = stream.Position;
+        var header = new byte[8];
+        var count = await stream.ReadAsync(header.AsMemory());
+        stream.Position = position;
+        var jpeg = count >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF;
+        var png = count == 8 && header.SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+        if ((extension is ".jpg" or ".jpeg") ? !jpeg : !png)
+            throw new ArgumentException("File content does not match its JPG/JPEG/PNG extension.");
+        var newKey = await _imageStorage.UploadAsync(stream, fileName, contentType);
+        var oldKey = category.ImageStorageKey;
+        try {
+            category.ImageStorageKey = newKey;
+            category.UpdatedAt = DateTime.UtcNow;
+            await _categoryRepository.UpdateAsync(category);
+            await _unitOfWork.SaveChangesAsync();
+        } catch { await _imageStorage.DeleteAsync(newKey); throw; }
+        if (!string.IsNullOrWhiteSpace(oldKey)) await _imageStorage.DeleteAsync(oldKey);
+        return MapToDetailsDto(category);
+    }
+
+    public async Task<bool> RemoveImageAsync(int id)
+    {
+        var category = await _categoryRepository.GetByIdAsync(id);
+        if (category == null) return false;
+        if (string.IsNullOrWhiteSpace(category.ImageStorageKey)) return true;
+        if (_imageStorage == null) throw new InvalidOperationException("Category image storage is not configured.");
+        var oldKey = category.ImageStorageKey;
+        category.ImageStorageKey = null;
+        category.UpdatedAt = DateTime.UtcNow;
+        await _categoryRepository.UpdateAsync(category);
+        await _unitOfWork.SaveChangesAsync();
+        await _imageStorage.DeleteAsync(oldKey);
+        return true;
+    }
+
+    public async Task<(Stream Stream, string ContentType)?> GetImageAsync(int id)
+    {
+        var category = await _categoryRepository.GetByIdAsync(id);
+        if (category == null || string.IsNullOrWhiteSpace(category.ImageStorageKey)) return null;
+        if (_imageStorage == null) throw new InvalidOperationException("Category image storage is not configured.");
+        return await _imageStorage.DownloadAsync(category.ImageStorageKey);
+    }
+
     private static CategoryNavigationDto MapToNavigationDto(Category category)
     {
         return new CategoryNavigationDto
@@ -177,6 +235,7 @@ public class CategoryService : ICategoryService
             Id = category.Id,
             Name = category.Name,
             Slug = category.Slug,
+            ImageUrl = string.IsNullOrWhiteSpace(category.ImageStorageKey) ? null : $"/api/Categories/{category.Id}/image",
 
             Children = category.Children
                 .Where(c => c.IsActive)
@@ -207,6 +266,7 @@ public class CategoryService : ICategoryService
 
             ParentCategoryId = category.ParentCategoryId,
             ParentCategoryName = category.ParentCategory?.Name,
+            ImageUrl = string.IsNullOrWhiteSpace(category.ImageStorageKey) ? null : $"/api/Categories/{category.Id}/image",
 
             CreatedAt = category.CreatedAt,
             UpdatedAt = category.UpdatedAt
