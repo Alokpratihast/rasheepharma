@@ -270,6 +270,7 @@ public sealed class OrderApprovalTests
             variants.Object,
             enquiries.Object,
             quotations.Object,
+            Mock.Of<IPaymentRepository>(),
             unitOfWork.Object);
 
         var result = await service.ApproveEnquiryAsync(enquiry.Id);
