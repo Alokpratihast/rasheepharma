@@ -698,6 +698,11 @@ public class PaymentService : IPaymentService
             throw new InvalidOperationException(
                 "Order currency must be USD.");
         }
+        if (!string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Only an unpaid pending order can be completed by this payment session.");
+        }
         if (order.TotalAmount < 200m)
         {
             throw new InvalidOperationException(
