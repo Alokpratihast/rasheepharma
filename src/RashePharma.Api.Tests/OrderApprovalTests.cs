@@ -1,4 +1,6 @@
+using Microsoft.EntityFrameworkCore;
 using Moq;
+using RashePharma.Application.DTOs.Orders;
 using RashePharma.Application.Interfaces;
 using RashePharma.Application.Interfaces.Repositories;
 using RashePharma.Application.Services;
@@ -129,6 +131,105 @@ public sealed class OrderApprovalTests
         Assert.NotNull(result);
         Assert.Equal("ORD-EXISTING", result.OrderNumber);
         orders.Verify(x => x.AddAsync(It.IsAny<Order>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateStatusAsync_RejectsManualPaidStatus()
+    {
+        var order = new Order { Id = 44, Status = "Pending" };
+        var orders = new Mock<IOrderRepository>();
+        orders.Setup(x => x.GetByIdAsync(order.Id)).ReturnsAsync(order);
+
+        var service = CreateService(
+            orders,
+            new Mock<IEnquiryRepository>(),
+            new Mock<IQuotationRepository>());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.UpdateStatusAsync(order.Id, new UpdateOrderStatusDto { Status = "Paid" }));
+
+        Assert.Contains("verified payment webhook", exception.Message);
+        orders.Verify(x => x.UpdateAsync(It.IsAny<Order>()), Times.Never);
+        orders.Verify(x => x.AddStatusHistoryAsync(It.IsAny<OrderStatusHistory>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateStatusAsync_RejectsInvalidStatusTransition()
+    {
+        var order = new Order { Id = 45, Status = "Pending" };
+        var orders = new Mock<IOrderRepository>();
+        orders.Setup(x => x.GetByIdAsync(order.Id)).ReturnsAsync(order);
+
+        var service = CreateService(
+            orders,
+            new Mock<IEnquiryRepository>(),
+            new Mock<IQuotationRepository>());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.UpdateStatusAsync(order.Id, new UpdateOrderStatusDto { Status = "Delivered" }));
+
+        Assert.Contains("cannot transition", exception.Message);
+        orders.Verify(x => x.UpdateAsync(It.IsAny<Order>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ApproveEnquiryAsync_WhenAnotherRequestWinsUniqueIndexRace_ReturnsExistingOrder()
+    {
+        var enquiry = EnquiryFixture();
+        var quotation = QuotationFixture(enquiry, "USD");
+        var committedOrder = new Order
+        {
+            Id = 302,
+            UserId = 7,
+            EnquiryId = enquiry.Id,
+            ApprovedAtUtc = DateTime.UtcNow,
+            OrderNumber = "ORD-CONCURRENT",
+            TotalAmount = 200m,
+            Currency = "USD",
+            Status = "Pending",
+            Items = new List<OrderItem>
+            {
+                new() { ProductVariantId = 31, ProductName = "Test product", Quantity = 10, UnitPrice = 20m }
+            }
+        };
+
+        var lookupCount = 0;
+        var orders = new Mock<IOrderRepository>();
+        orders.Setup(x => x.GetByEnquiryIdAsync(enquiry.Id))
+            .Returns(() => Task.FromResult<Order?>(++lookupCount == 1 ? null : committedOrder));
+        orders.Setup(x => x.AddAsync(It.IsAny<Order>())).Returns(Task.CompletedTask);
+
+        var enquiries = new Mock<IEnquiryRepository>();
+        enquiries.Setup(x => x.GetByIdAsync(enquiry.Id)).ReturnsAsync(enquiry);
+        var quotations = new Mock<IQuotationRepository>();
+        quotations.Setup(x => x.GetByEnquiryIdAsync(enquiry.Id))
+            .ReturnsAsync(new List<Quotation> { quotation });
+        var variants = new Mock<IProductVariantRepository>();
+        variants.Setup(x => x.GetByIdAsync(31)).ReturnsAsync(quotation.Items.Single().ProductVariant);
+
+        var unitOfWork = new Mock<IUnitOfWork>();
+        unitOfWork.Setup(x => x.SaveChangesAsync())
+            .ThrowsAsync(new DbUpdateException("Unique enquiry order index violation.", new Exception()));
+        var transaction = new Mock<ITransaction>();
+        transaction.Setup(x => x.RollbackAsync()).Returns(Task.CompletedTask);
+        transaction.Setup(x => x.DisposeAsync()).Returns(ValueTask.CompletedTask);
+        unitOfWork.Setup(x => x.BeginTransactionAsync()).ReturnsAsync(transaction.Object);
+
+        var service = new OrderService(
+            orders.Object,
+            Mock.Of<ICartRepository>(),
+            Mock.Of<IAddressRepository>(),
+            variants.Object,
+            enquiries.Object,
+            quotations.Object,
+            unitOfWork.Object);
+
+        var result = await service.ApproveEnquiryAsync(enquiry.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal("ORD-CONCURRENT", result.OrderNumber);
+        transaction.Verify(x => x.RollbackAsync(), Times.Once);
+        orders.Verify(x => x.AddAsync(It.IsAny<Order>()), Times.Once);
     }
 
     private static OrderService CreateService(
