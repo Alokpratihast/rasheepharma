@@ -511,7 +511,9 @@ public class OrderService : IOrderService
     {
         // Timestamp supports operations lookup; random suffix prevents
         // collisions when approvals happen in the same millisecond.
-        var suffix = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        // 64 bits of random entropy plus the unique database index
+        // provide strong collision protection under concurrent approvals.
+        var suffix = Guid.NewGuid().ToString("N")[..16].ToUpperInvariant();
         return $"ORD-{DateTime.UtcNow:yyyyMMddHHmmssfff}-{suffix}";
     }
 
