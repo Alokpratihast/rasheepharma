@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using RashePharma.Application.DTOs.Orders;
 using RashePharma.Application.Interfaces;
 using RashePharma.Application.Interfaces.Repositories;
@@ -403,6 +404,21 @@ public class OrderService : IOrderService
 
             return await GetAdminOrderByIdAsync(order.Id);
         }
+        catch (DbUpdateException)
+        {
+            await transaction.RollbackAsync();
+
+            // The unique filtered index on Orders.EnquiryId is the final
+            // concurrency guard. If another request won the approval race,
+            // return that committed order instead of surfacing a 500.
+            var concurrentlyCreatedOrder =
+                await _orderRepository.GetByEnquiryIdAsync(enquiryId);
+
+            if (concurrentlyCreatedOrder != null)
+                return MapToDetailsDto(concurrentlyCreatedOrder);
+
+            throw;
+        }
         catch
         {
             await transaction.RollbackAsync();
@@ -414,12 +430,47 @@ public class OrderService : IOrderService
         int id,
         UpdateOrderStatusDto dto)
     {
+        ArgumentNullException.ThrowIfNull(dto);
+
         var order = await _orderRepository.GetByIdAsync(id);
 
         if (order == null)
             return false;
 
-        order.Status = dto.Status;
+        var requestedStatus = dto.Status?.Trim();
+        if (string.IsNullOrWhiteSpace(requestedStatus))
+            throw new InvalidOperationException("Order status is required.");
+
+        // Payment completion is a financial state and can only be set by the
+        // verified Stripe webhook, never by an administrator status edit.
+        if (string.Equals(requestedStatus, "Paid", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Paid status can only be set by the verified payment webhook.");
+
+        var allowedStatuses = new[]
+        {
+            "Pending", "Processing", "Shipped", "Delivered", "Completed", "Cancelled"
+        };
+        var canonicalStatus = allowedStatuses.FirstOrDefault(
+            status => string.Equals(status, requestedStatus, StringComparison.OrdinalIgnoreCase));
+
+        if (canonicalStatus == null)
+            throw new InvalidOperationException($"Invalid order status '{requestedStatus}'.");
+
+        var allowedTransitions = order.Status.ToLowerInvariant() switch
+        {
+            "pending" => new[] { "Processing", "Cancelled" },
+            "paid" => new[] { "Processing" },
+            "processing" => new[] { "Shipped", "Cancelled" },
+            "shipped" => new[] { "Delivered" },
+            "delivered" => new[] { "Completed" },
+            _ => Array.Empty<string>()
+        };
+
+        if (!allowedTransitions.Contains(canonicalStatus, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Order status cannot transition from '{order.Status}' to '{canonicalStatus}'.");
+
+        order.Status = canonicalStatus;
         order.UpdatedAt = DateTime.UtcNow;
 
         await _orderRepository.UpdateAsync(order);
@@ -440,7 +491,10 @@ public class OrderService : IOrderService
 
     private static string GenerateOrderNumber()
     {
-        return $"ORD-{DateTime.UtcNow:yyyyMMddHHmmssfff}";
+        // Timestamp supports operations lookup; random suffix prevents
+        // collisions when approvals happen in the same millisecond.
+        var suffix = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        return $"ORD-{DateTime.UtcNow:yyyyMMddHHmmssfff}-{suffix}";
     }
 
     private static OrderDetailsDto MapToDetailsDto(Order order)
