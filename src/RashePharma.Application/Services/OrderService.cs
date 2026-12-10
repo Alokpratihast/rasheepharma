@@ -496,7 +496,7 @@ public class OrderService : IOrderService
         var history = new OrderStatusHistory
         {
             OrderId = order.Id,
-            Status = dto.Status,
+            Status = canonicalStatus,
             Comment = dto.Comment
         };
 
