@@ -458,7 +458,9 @@ public class OrderService : IOrderService
 
         var allowedTransitions = order.Status.ToLowerInvariant() switch
         {
-            "pending" => new[] { "Processing", "Cancelled" },
+            // Pending means payment is still due. Fulfilment cannot begin until
+            // the verified payment webhook changes the order to Paid.
+            "pending" => new[] { "Cancelled" },
             "paid" => new[] { "Processing" },
             "processing" => new[] { "Shipped", "Cancelled" },
             "shipped" => new[] { "Delivered" },
