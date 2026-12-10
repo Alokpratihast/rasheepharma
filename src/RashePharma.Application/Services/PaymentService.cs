@@ -345,8 +345,8 @@ public class PaymentService : IPaymentService
         string stripeSignature)
     {
         var webhookSecret =
-            Environment.GetEnvironmentVariable(
-                "Stripe__WebhookSecret");
+            _configuration["Stripe:WebhookSecret"] ??
+            Environment.GetEnvironmentVariable("Stripe__WebhookSecret");
         if (string.IsNullOrWhiteSpace(webhookSecret))
         {
             throw new InvalidOperationException(
@@ -702,6 +702,16 @@ public class PaymentService : IPaymentService
         {
             throw new InvalidOperationException(
                 "Order does not meet the minimum payment amount.");
+        }
+        if (order.EnquiryId.HasValue && !order.ApprovedAtUtc.HasValue)
+        {
+            throw new InvalidOperationException(
+                "A B2B order must have an administrator approval timestamp before payment can be completed.");
+        }
+        if (completedPayment.Amount != order.TotalAmount)
+        {
+            throw new InvalidOperationException(
+                "Stored payment amount does not match the approved order total.");
         }
         if (!completedSession.AmountTotal.HasValue)
         {
