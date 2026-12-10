@@ -654,7 +654,10 @@ public class PaymentService : IPaymentService
             throw new InvalidOperationException(
                 "Payment currency must be USD.");
         }
-        if (completedPayment.Status == "Completed")
+        if (string.Equals(
+                completedPayment.Status,
+                "Completed",
+                StringComparison.OrdinalIgnoreCase))
         {
             var alreadyCompletedEvent =
                 new StripeWebhookEvent
@@ -668,6 +671,14 @@ public class PaymentService : IPaymentService
                 .AddAsync(alreadyCompletedEvent);
             await _unitOfWork.SaveChangesAsync();
             return;
+        }
+        if (!string.Equals(
+                completedPayment.Status,
+                "Pending",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Only a pending payment attempt can be completed by Stripe.");
         }
         var order =
             await _orderRepository
