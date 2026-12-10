@@ -96,6 +96,28 @@ public sealed class QuotationServiceEditTests
     }
 
     [Fact]
+    public async Task UpdateAsync_AllowsAdminToAdjustRequestedQuantity()
+    {
+        var enquiry = EnquiryFixture();
+        var quotation = QuotationFixture(enquiry);
+        _quotations.Setup(x => x.GetByIdAsync(quotation.Id)).ReturnsAsync(quotation);
+        _enquiries.Setup(x => x.GetByIdAsync(quotation.EnquiryId)).ReturnsAsync(enquiry);
+        _variants.Setup(x => x.GetByIdAsync(31)).ReturnsAsync(VariantFixture());
+
+        var dto = UpdateDto(12.50m);
+        dto.Items.Single().Quantity = 5;
+
+        var result = await _service.UpdateAsync(quotation.Id, dto);
+
+        Assert.NotNull(result);
+        var item = Assert.Single(quotation.Items);
+        Assert.Equal(5, item.Quantity);
+        Assert.Equal(12.50m, item.UnitPrice);
+        Assert.Equal(62.50m, item.TotalPrice);
+        Assert.Equal(62.50m, quotation.TotalAmount);
+    }
+
+    [Fact]
     public async Task UpdateAsync_WithInvalidPrice_RejectsWithoutSaving()
     {
         var quotation = QuotationFixture(EnquiryFixture());

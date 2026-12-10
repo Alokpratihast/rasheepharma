@@ -118,26 +118,13 @@ public async Task<ActionResult<OrderDetailsDto>> GetAdminOrderById(int id)
     // =========================================================
 
     [HttpPost]
-    public async Task<ActionResult<OrderDetailsDto>> Create(
-        CreateOrderDto dto)
+    [Obsolete("Orders are created only after an administrator approves a B2B enquiry.")]
+    public IActionResult Create()
     {
-        var userId = GetCurrentUserId();
-
-        if (userId == null)
-            return Unauthorized();
-
-        try
+        return Conflict(new
         {
-            var order = await _orderService.CreateAsync(
-                userId.Value,
-                dto);
-
-            return Ok(order);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+            message = "Direct checkout orders are disabled. Submit an enquiry; an order is created after admin approval."
+        });
     }
 
 

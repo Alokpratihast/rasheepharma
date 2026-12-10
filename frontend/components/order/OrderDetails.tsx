@@ -20,6 +20,8 @@ export function OrderDetails({ order }: OrderDetailsProps) {
   const [isPaying, setIsPaying] = useState(false);
   const [paymentError, setPaymentError] = useState("");
 
+  const formatMoney = (amount: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: order.currency || "USD" }).format(amount);
+
   const formatDate = (date: string) => {
     return new Date(date).toLocaleString("en-IN", {
       day: "2-digit",
@@ -78,6 +80,7 @@ export function OrderDetails({ order }: OrderDetailsProps) {
 
   const isPending =
     order.status.toLowerCase() === "pending";
+  const canPay = isPending && (!order.enquiryId || Boolean(order.approvedAtUtc));
 
   return (
     <div className="space-y-6">
@@ -103,7 +106,7 @@ export function OrderDetails({ order }: OrderDetailsProps) {
         </div>
 
         {/* Payment Section */}
-        {isPending && (
+        {canPay && (
           <div className="mt-5 border-t border-[#e5e8e7] pt-5">
             <div className="flex flex-col gap-4 rounded-xl bg-[#FAFAFA] p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -185,8 +188,7 @@ export function OrderDetails({ order }: OrderDetailsProps) {
                   </span>
 
                   <span>
-                    ₹
-                    {item.unitPrice.toLocaleString("en-IN")} /
+                    {formatMoney(item.unitPrice)} /
                     unit
                   </span>
                 </div>
@@ -196,7 +198,7 @@ export function OrderDetails({ order }: OrderDetailsProps) {
                 <p className="text-sm text-[#777]">Total</p>
 
                 <p className="mt-1 font-bold text-[#1B2A4A]">
-                  ₹{item.totalPrice.toLocaleString("en-IN")}
+                  {formatMoney(item.totalPrice)}
                 </p>
               </div>
             </div>
@@ -211,8 +213,7 @@ export function OrderDetails({ order }: OrderDetailsProps) {
             </span>
 
             <span className="text-xl font-bold text-[#F5821F]">
-              {order.currency === "INR" ? "₹" : order.currency}{" "}
-              {order.totalAmount.toLocaleString("en-IN")}
+              {formatMoney(order.totalAmount)}
             </span>
           </div>
         </div>

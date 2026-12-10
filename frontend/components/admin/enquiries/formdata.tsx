@@ -20,6 +20,7 @@
   import { useAuth } from "@/components/providers/AuthProvider";
   import type { EnquiryDetails } from "@/types/enquiry";
   import { quotationService } from "@/services/quotation.service";
+  import { orderService } from "@/services/order.service";
   import type { CreateQuotation } from "@/types/quotation";
   import { Pagination } from "@/components/admin/Pagination";
 
@@ -45,9 +46,9 @@ const [quotationCurrency, setQuotationCurrency] = useState("USD");
 const [quotationValidUntil, setQuotationValidUntil] = useState("");
 const [quotationNotes, setQuotationNotes] = useState("");
 
-const [quotationPrices, setQuotationPrices] = useState<
-  Record<number, string>
->({});
+const [quotationPrices, setQuotationPrices] = useState<Record<number, string>>({});
+const [quotationQuantities, setQuotationQuantities] = useState<Record<number, string>>({});
+const [approvalLoading, setApprovalLoading] = useState(false);
 
     useEffect(() => {
       if (authLoading || !isAuthenticated || !token) return;
@@ -117,6 +118,7 @@ const [quotationPrices, setQuotationPrices] = useState<
         setQuotationValidUntil("");
         setQuotationNotes("");
         setQuotationPrices({});
+        setQuotationQuantities({});
         const details = await enquiryService.getById(id, token);
         setSelectedEnquiry(details);
 
@@ -132,6 +134,7 @@ const [quotationPrices, setQuotationPrices] = useState<
           setQuotationValidUntil(new Date(quotation.validUntil).toISOString().split("T")[0]);
           setQuotationNotes(quotation.notes ?? "");
           setQuotationPrices(Object.fromEntries(quotation.items.map(item => [item.productVariantId, String(item.unitPrice)])));
+          setQuotationQuantities(Object.fromEntries(quotation.items.map(item => [item.productVariantId, String(item.quantity)])));
         }
       } catch (err) {
         console.error("Failed to load enquiry details or quotation:", err);
@@ -150,6 +153,7 @@ const [quotationPrices, setQuotationPrices] = useState<
       setQuotationValidUntil("");
       setQuotationNotes("");
       setQuotationPrices({});
+      setQuotationQuantities({});
       setExistingQuotation(null);
     };
 
@@ -181,6 +185,13 @@ const [quotationPrices, setQuotationPrices] = useState<
       for (const item of selectedEnquiry.items) {
         const rawPrice = quotationPrices[item.productVariantId];
         const unitPrice = Number(rawPrice);
+        const rawQuantity = quotationQuantities[item.productVariantId] ?? String(item.quantity);
+        const quantity = Number(rawQuantity);
+
+        if (!rawQuantity || !Number.isInteger(quantity) || quantity <= 0 || quantity > 1000000) {
+          setQuotationError(`Please enter a valid quantity for ${item.productName}.`);
+          return;
+        }
 
         if (!rawPrice || !Number.isFinite(unitPrice) || unitPrice <= 0) {
           setQuotationError(
@@ -191,7 +202,7 @@ const [quotationPrices, setQuotationPrices] = useState<
 
         items.push({
           productVariantId: item.productVariantId,
-          quantity: item.quantity,
+          quantity,
           unitPrice,
         });
       }
@@ -213,6 +224,10 @@ const [quotationPrices, setQuotationPrices] = useState<
             : await quotationService.update(existingQuotation.id, payload, token)
           : await quotationService.create(payload, token);
 
+        setExistingQuotation(quotation);
+        setQuotationPrices(Object.fromEntries(quotation.items.map((item) => [item.productVariantId, String(item.unitPrice)])));
+        setQuotationQuantities(Object.fromEntries(quotation.items.map((item) => [item.productVariantId, String(item.quantity)])));
+        setShowQuotationForm(false);
         setQuotationSuccess(
           `Quotation ${quotation.quoteNumber} ${existingQuotation ? (resend ? "updated and queued for resend" : "updated") : "created"} successfully.`,
         );
@@ -226,6 +241,23 @@ const [quotationPrices, setQuotationPrices] = useState<
             : "Failed to create quotation.",
         );
         setQuotationLoading(false);
+      }
+    };
+
+    const handleApproveEnquiry = async () => {
+      if (!token || !selectedEnquiry) return;
+      setApprovalLoading(true);
+      try {
+        const order = await orderService.approveEnquiry(selectedEnquiry.id);
+        setSelectedEnquiry({ ...selectedEnquiry, status: "Approved" });
+        setEnquiries((current) => current.map((item) =>
+          item.id === selectedEnquiry.id ? { ...item, status: "Approved" } : item
+        ));
+        setQuotationSuccess(`Approved successfully. Order ${order.orderNumber} has been created.`);
+      } catch (err) {
+        setQuotationError(err instanceof Error ? err.message : "Failed to approve enquiry.");
+      } finally {
+        setApprovalLoading(false);
       }
     };
 
@@ -643,6 +675,22 @@ const [quotationPrices, setQuotationPrices] = useState<
                   </div>
                 </div>
 
+                {selectedEnquiry.shippingAddressLine1 && (
+                  <div className="mt-6 rounded-xl border border-gray-200 p-5">
+                    <h3 className="font-semibold text-[#1B2A4A]">Delivery Address</h3>
+                    <p className="mt-3 text-sm leading-6 text-gray-700">
+                      {selectedEnquiry.shippingAddressLine1}
+                      {selectedEnquiry.shippingAddressLine2 ? `, ${selectedEnquiry.shippingAddressLine2}` : ""}
+                      <br />
+                      {selectedEnquiry.shippingCity}
+                      {selectedEnquiry.shippingState ? `, ${selectedEnquiry.shippingState}` : ""}
+                      {selectedEnquiry.shippingPostalCode ? ` - ${selectedEnquiry.shippingPostalCode}` : ""}
+                      <br />
+                      {selectedEnquiry.shippingCountry}
+                    </p>
+                  </div>
+                )}
+
                 {/* Products */}
                 <div className="mt-6 rounded-xl border border-gray-200">
                   <div className="border-b border-gray-200 px-5 py-4">
@@ -710,6 +758,20 @@ const [quotationPrices, setQuotationPrices] = useState<
                   </div>
                 </div>
 
+                {!showQuotationForm && existingQuotation?.status?.toLowerCase() === "sent" && selectedEnquiry.status.toLowerCase() !== "approved" && (
+                  <div className="mt-6 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleApproveEnquiry}
+                      disabled={approvalLoading || quotationLoading}
+                      className="inline-flex items-center gap-2 rounded-lg bg-green-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"
+                    >
+                      {approvalLoading ? <Loader2 className="size-4 animate-spin" /> : null}
+                      {approvalLoading ? "Approving..." : "Approve & Create Order"}
+                    </button>
+                  </div>
+                )}
+
                 {/* Quotation */}
                 <div className="mt-6 rounded-xl border border-gray-200">
                   <div className="flex flex-col justify-between gap-3 border-b border-gray-200 px-5 py-4 sm:flex-row sm:items-center">
@@ -718,7 +780,7 @@ const [quotationPrices, setQuotationPrices] = useState<
                         Quotation
                       </h3>
                       <p className="mt-1 text-xs text-gray-500">
-                        Set pricing and validity for this enquiry.
+                        Set the final quantity and USD unit price. Approval creates a payable order.
                       </p>
                     </div>
 
@@ -766,9 +828,6 @@ const [quotationPrices, setQuotationPrices] = useState<
                             className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-[#1B2A4A] focus:ring-2 focus:ring-[#1B2A4A]/10"
                           >
                             <option value="USD">USD</option>
-                            <option value="EUR">EUR</option>
-                            <option value="GBP">GBP</option>
-                            <option value="INR">INR</option>
                           </select>
                         </div>
 
@@ -816,9 +875,16 @@ const [quotationPrices, setQuotationPrices] = useState<
                                 )}
                               </div>
 
-                              <p className="text-sm font-medium text-gray-700">
-                                {item.quantity}
-                              </p>
+                              <input
+                                type="number"
+                                min="1"
+                                max="1000000"
+                                step="1"
+                                value={quotationQuantities[item.productVariantId] ?? String(item.quantity)}
+                                onChange={(e) => setQuotationQuantities((current) => ({ ...current, [item.productVariantId]: e.target.value }))}
+                                aria-label={`Approved quantity for ${item.productName}`}
+                                className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-[#1B2A4A]"
+                              />
 
                               <input
                                 type="number"

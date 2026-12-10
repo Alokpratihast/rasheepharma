@@ -11,6 +11,7 @@ public class EnquiryService : IEnquiryService
     private const int MaxEnquiryItems = 20;
     private readonly IEnquiryRepository _enquiryRepository;
     private readonly IProductVariantRepository _variantRepository;
+    private readonly IAddressRepository _addressRepository;
     private readonly IEmailNotificationRepository _emailNotificationRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmailNotificationService _emailNotificationService;
@@ -20,12 +21,14 @@ public class EnquiryService : IEnquiryService
     public EnquiryService(
         IEnquiryRepository enquiryRepository,
         IProductVariantRepository variantRepository,
+        IAddressRepository addressRepository,
         IEmailNotificationRepository emailNotificationRepository,
         IUnitOfWork unitOfWork,
         IEmailNotificationService emailNotificationService)
     {
         _enquiryRepository = enquiryRepository;
         _variantRepository = variantRepository;
+        _addressRepository = addressRepository;
         _emailNotificationRepository = emailNotificationRepository;
         _unitOfWork = unitOfWork;
         _emailNotificationService = emailNotificationService;
@@ -100,6 +103,17 @@ public class EnquiryService : IEnquiryService
             throw new InvalidOperationException(
                 "The same product variant cannot be added more than once to an enquiry.");
 
+        if (userId == null)
+            throw new InvalidOperationException("A signed-in customer is required to submit a checkout enquiry.");
+
+        Address? address = null;
+        if (dto.AddressId > 0)
+        {
+            address = await _addressRepository.GetByIdAsync(dto.AddressId);
+            if (address == null || address.UserId != userId.Value)
+                throw new InvalidOperationException("Invalid delivery address.");
+        }
+
         await using var transaction = await _unitOfWork.BeginTransactionAsync();
         var enquiry = new Enquiry();
 
@@ -115,7 +129,13 @@ public class EnquiryService : IEnquiryService
                 Country = dto.Country,
                 BusinessType = dto.BusinessType,
                 Message = dto.Message,
-                Status = "Pending"
+                Status = "Pending",
+                ShippingAddressLine1 = address?.AddressLine1,
+                ShippingAddressLine2 = address?.AddressLine2,
+                ShippingCity = address?.City,
+                ShippingState = address?.State,
+                ShippingPostalCode = address?.PostalCode,
+                ShippingCountry = address?.Country
             };
 
             foreach (var item in dto.Items)
@@ -256,6 +276,12 @@ public class EnquiryService : IEnquiryService
             BusinessType = enquiry.BusinessType,
             Message = enquiry.Message,
             Status = enquiry.Status,
+            ShippingAddressLine1 = enquiry.ShippingAddressLine1,
+            ShippingAddressLine2 = enquiry.ShippingAddressLine2,
+            ShippingCity = enquiry.ShippingCity,
+            ShippingState = enquiry.ShippingState,
+            ShippingPostalCode = enquiry.ShippingPostalCode,
+            ShippingCountry = enquiry.ShippingCountry,
             CreatedAt = enquiry.CreatedAt,
             Items = enquiry.Items.Select(item => new EnquiryItemDto
             {

@@ -12,6 +12,8 @@ public class OrderService : IOrderService
     private readonly ICartRepository _cartRepository;
     private readonly IAddressRepository _addressRepository;
     private readonly IProductVariantRepository _variantRepository;
+    private readonly IEnquiryRepository _enquiryRepository;
+    private readonly IQuotationRepository _quotationRepository;
     private readonly IUnitOfWork _unitOfWork;
 
     public OrderService(
@@ -19,12 +21,16 @@ public class OrderService : IOrderService
         ICartRepository cartRepository,
         IAddressRepository addressRepository,
         IProductVariantRepository variantRepository,
+        IEnquiryRepository enquiryRepository,
+        IQuotationRepository quotationRepository,
         IUnitOfWork unitOfWork)
     {
         _orderRepository = orderRepository;
         _cartRepository = cartRepository;
         _addressRepository = addressRepository;
         _variantRepository = variantRepository;
+        _enquiryRepository = enquiryRepository;
+        _quotationRepository = quotationRepository;
         _unitOfWork = unitOfWork;
     }
 
@@ -39,6 +45,8 @@ public class OrderService : IOrderService
             TotalAmount = o.TotalAmount,
             Currency = o.Currency,
             Status = o.Status,
+            EnquiryId = o.EnquiryId,
+            ApprovedAtUtc = o.ApprovedAtUtc,
             CreatedAt = o.CreatedAt
         }).ToList();
     }
@@ -54,6 +62,8 @@ public class OrderService : IOrderService
             TotalAmount = o.TotalAmount,
             Currency = o.Currency,
             Status = o.Status,
+            EnquiryId = o.EnquiryId,
+            ApprovedAtUtc = o.ApprovedAtUtc,
             CreatedAt = o.CreatedAt
         }).ToList();
     }
@@ -72,6 +82,8 @@ public class OrderService : IOrderService
             TotalAmount = order.TotalAmount,
             Currency = order.Currency,
             Status = order.Status,
+            EnquiryId = order.EnquiryId,
+            ApprovedAtUtc = order.ApprovedAtUtc,
 
             CustomerId = order.User.Id,
             CustomerName = $"{order.User.FirstName} {order.User.LastName}".Trim(),
@@ -281,6 +293,123 @@ public class OrderService : IOrderService
         }
     }
 
+    public async Task<OrderDetailsDto?> ApproveEnquiryAsync(int enquiryId)
+    {
+        var existingOrder = await _orderRepository.GetByEnquiryIdAsync(enquiryId);
+        if (existingOrder != null)
+            return MapToDetailsDto(existingOrder);
+
+        var enquiry = await _enquiryRepository.GetByIdAsync(enquiryId)
+            ?? throw new InvalidOperationException("Enquiry not found.");
+
+        if (!enquiry.UserId.HasValue)
+            throw new InvalidOperationException("Only enquiries submitted by registered customers can be converted to orders.");
+
+        if (new[] { "Approved", "Rejected", "Closed" }.Contains(enquiry.Status, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"An enquiry with status {enquiry.Status} cannot be approved.");
+
+        if (string.IsNullOrWhiteSpace(enquiry.ShippingAddressLine1) ||
+            string.IsNullOrWhiteSpace(enquiry.ShippingCity) ||
+            string.IsNullOrWhiteSpace(enquiry.ShippingPostalCode) ||
+            string.IsNullOrWhiteSpace(enquiry.ShippingCountry))
+            throw new InvalidOperationException("The enquiry does not contain a complete delivery address.");
+
+        var quotations = await _quotationRepository.GetByEnquiryIdAsync(enquiryId);
+        var quotation = quotations.SingleOrDefault()
+            ?? throw new InvalidOperationException("Create a quotation before approving this enquiry.");
+
+        if (!string.Equals(quotation.Status, "Sent", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Only a sent quotation can be approved.");
+
+        if (quotation.ValidUntil <= DateTime.UtcNow)
+            throw new InvalidOperationException("The quotation has expired.");
+
+        if (!string.Equals(quotation.Currency, "USD", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Stripe checkout currently supports USD only. Set the quotation currency to USD before approval.");
+
+        if (quotation.Items == null || quotation.Items.Count == 0)
+            throw new InvalidOperationException("The quotation has no items.");
+
+        var total = quotation.Items.Sum(item => item.UnitPrice * item.Quantity);
+        if (total != quotation.TotalAmount)
+            throw new InvalidOperationException("Quotation total does not match its item totals.");
+
+        if (total < 200m)
+            throw new InvalidOperationException("Minimum order value is $200 USD.");
+
+        foreach (var item in quotation.Items)
+        {
+            var variant = await _variantRepository.GetByIdAsync(item.ProductVariantId);
+            if (variant == null || !variant.IsActive || variant.Product == null || !variant.Product.IsActive)
+                throw new InvalidOperationException($"Product variant {item.ProductVariantId} is no longer available.");
+            if (variant.StockQuantity < item.Quantity)
+                throw new InvalidOperationException($"Insufficient stock for {variant.Product.Name}.");
+        }
+
+        await using var transaction = await _unitOfWork.BeginTransactionAsync();
+        try
+        {
+            var now = DateTime.UtcNow;
+            var order = new Order
+            {
+                UserId = enquiry.UserId.Value,
+                EnquiryId = enquiry.Id,
+                ApprovedAtUtc = now,
+                OrderNumber = GenerateOrderNumber(),
+                Currency = quotation.Currency,
+                TotalAmount = total,
+                Status = "Pending",
+                ShippingAddressLine1 = enquiry.ShippingAddressLine1,
+                ShippingAddressLine2 = enquiry.ShippingAddressLine2,
+                ShippingCity = enquiry.ShippingCity,
+                ShippingState = enquiry.ShippingState,
+                ShippingPostalCode = enquiry.ShippingPostalCode,
+                ShippingCountry = enquiry.ShippingCountry
+            };
+
+            foreach (var item in quotation.Items)
+            {
+                var variant = await _variantRepository.GetByIdAsync(item.ProductVariantId)
+                    ?? throw new InvalidOperationException($"Product variant {item.ProductVariantId} not found.");
+                order.Items.Add(new OrderItem
+                {
+                    ProductVariantId = variant.Id,
+                    ProductName = variant.Product.Name,
+                    Strength = variant.Strength,
+                    PackSize = variant.PackSize,
+                    Quantity = item.Quantity,
+                    UnitPrice = item.UnitPrice
+                });
+            }
+
+            await _orderRepository.AddAsync(order);
+            await _unitOfWork.SaveChangesAsync();
+
+            await _orderRepository.AddStatusHistoryAsync(new OrderStatusHistory
+            {
+                OrderId = order.Id,
+                Status = "Pending",
+                Comment = $"Created from approved enquiry {enquiry.EnquiryNumber} and quotation {quotation.QuoteNumber}."
+            });
+
+            enquiry.Status = "Approved";
+            enquiry.UpdatedAt = now;
+            quotation.Status = "Accepted";
+            quotation.UpdatedAt = now;
+            await _enquiryRepository.UpdateAsync(enquiry);
+            await _quotationRepository.UpdateAsync(quotation);
+            await _unitOfWork.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            return await GetAdminOrderByIdAsync(order.Id);
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
+    }
+
     public async Task<bool> UpdateStatusAsync(
         int id,
         UpdateOrderStatusDto dto)
@@ -323,6 +452,8 @@ public class OrderService : IOrderService
             TotalAmount = order.TotalAmount,
             Currency = order.Currency,
             Status = order.Status,
+            EnquiryId = order.EnquiryId,
+            ApprovedAtUtc = order.ApprovedAtUtc,
 
             ShippingAddressLine1 = order.ShippingAddressLine1,
             ShippingAddressLine2 = order.ShippingAddressLine2,

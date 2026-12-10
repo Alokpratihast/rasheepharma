@@ -108,12 +108,15 @@ public class EnquiriesController : ControllerBase
         if (userId == null)
             return Unauthorized();
 
-        var enquiry =
-            await _enquiryService.CreateAsync(
-                dto,
-                userId.Value);
-
-        return Ok(enquiry);
+        try
+        {
+            var enquiry = await _enquiryService.CreateAsync(dto, userId.Value);
+            return Ok(enquiry);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     [Authorize(Roles = "Admin")]

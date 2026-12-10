@@ -68,6 +68,12 @@ public class PaymentService : IPaymentService
         throw new InvalidOperationException(
             "Only pending orders can be paid.");
     }
+    // B2B orders are payable only after an admin approval has been recorded.
+    if (order.EnquiryId.HasValue && !order.ApprovedAtUtc.HasValue)
+    {
+        throw new InvalidOperationException(
+            "This enquiry has not been approved for payment.");
+    }
     // =========================================================
     // 4. Only USD payments are supported
     // =========================================================

@@ -311,7 +311,7 @@ public class QuotationService : IQuotationService
         {
             if (item.ProductVariantId <= 0) throw new InvalidOperationException("Product variant is required.");
             if (item.Quantity <= 0 || item.Quantity > 1_000_000) throw new InvalidOperationException("Quotation item quantity must be between 1 and 1,000,000.");
-            if (!requested.TryGetValue(item.ProductVariantId, out var quantity) || item.Quantity != quantity) throw new InvalidOperationException("Quotation item quantity must match the quantity requested in the enquiry.");
+            if (!requested.ContainsKey(item.ProductVariantId)) throw new InvalidOperationException("Quotation items must use product variants included in the enquiry.");
             if (item.UnitPrice <= 0 || item.UnitPrice > 1_000_000_000m) throw new InvalidOperationException("Quotation item unit price must be greater than zero and no more than 1,000,000,000.");
             var variant = await _variantRepository.GetByIdAsync(item.ProductVariantId);
             if (variant == null) throw new InvalidOperationException($"Product variant {item.ProductVariantId} not found.");
