@@ -57,6 +57,7 @@ public sealed class OrderApprovalTests
             variants.Object,
             enquiries.Object,
             quotations.Object,
+            Mock.Of<IPaymentRepository>(),
             unitOfWork.Object);
 
         var result = await service.ApproveEnquiryAsync(enquiry.Id);
@@ -173,6 +174,34 @@ public sealed class OrderApprovalTests
     }
 
     [Fact]
+    public async Task UpdateStatusAsync_RejectsCancellationWhileCheckoutIsActive()
+    {
+        var order = new Order { Id = 47, Status = "Pending" };
+        var orders = new Mock<IOrderRepository>();
+        orders.Setup(x => x.GetByIdAsync(order.Id)).ReturnsAsync(order);
+
+        var payments = new Mock<IPaymentRepository>();
+        payments.Setup(x => x.GetActiveCheckoutByOrderIdAsync(order.Id))
+            .ReturnsAsync(new Payment { Id = 71, OrderId = order.Id, Status = "Pending" });
+
+        var service = new OrderService(
+            orders.Object,
+            Mock.Of<ICartRepository>(),
+            Mock.Of<IAddressRepository>(),
+            Mock.Of<IProductVariantRepository>(),
+            Mock.Of<IEnquiryRepository>(),
+            Mock.Of<IQuotationRepository>(),
+            payments.Object,
+            Mock.Of<IUnitOfWork>());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.UpdateStatusAsync(order.Id, new UpdateOrderStatusDto { Status = "Cancelled" }));
+
+        Assert.Contains("payment attempt is active", exception.Message);
+        orders.Verify(x => x.UpdateAsync(It.IsAny<Order>()), Times.Never);
+    }
+
+    [Fact]
     public async Task UpdateStatusAsync_RejectsInvalidStatusTransition()
     {
         var order = new Order { Id = 45, Status = "Pending" };
@@ -263,6 +292,7 @@ public sealed class OrderApprovalTests
             Mock.Of<IProductVariantRepository>(),
             enquiries.Object,
             quotations.Object,
+            Mock.Of<IPaymentRepository>(),
             Mock.Of<IUnitOfWork>());
     }
 
