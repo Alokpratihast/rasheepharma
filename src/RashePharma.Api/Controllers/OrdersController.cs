@@ -139,14 +139,19 @@ public async Task<ActionResult<OrderDetailsDto>> GetAdminOrderById(int id)
         int id,
         UpdateOrderStatusDto dto)
     {
-        var updated = await _orderService.UpdateStatusAsync(
-            id,
-            dto);
+        try
+        {
+            var updated = await _orderService.UpdateStatusAsync(id, dto);
 
-        if (!updated)
-            return NotFound();
+            if (!updated)
+                return NotFound();
 
-        return NoContent();
+            return NoContent();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
 
