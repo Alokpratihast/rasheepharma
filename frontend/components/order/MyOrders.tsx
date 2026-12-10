@@ -5,6 +5,7 @@ import {
   CalendarDays,
   ChevronRight,
   Clock3,
+  CreditCard,
   Loader2,
   ShoppingBag,
 } from "lucide-react";
@@ -13,6 +14,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { orderService } from "@/services/order.service";
+import { paymentService } from "@/services/paymentService";
 import type { Order } from "@/types/order";
 
 export function MyOrders() {
@@ -20,6 +22,7 @@ export function MyOrders() {
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [payingOrderId, setPayingOrderId] = useState<number | null>(null);
 
   useEffect(() => {
     const loadOrders = async () => {
@@ -49,6 +52,25 @@ export function MyOrders() {
       month: "short",
       year: "numeric",
     });
+  };
+
+  const handlePayNow = async (orderId: number) => {
+    try {
+      setPayingOrderId(orderId);
+      const { checkoutUrl } = await paymentService.createCheckoutSession(orderId);
+
+      if (!checkoutUrl) {
+        throw new Error("Stripe checkout URL was not received.");
+      }
+
+      window.location.href = checkoutUrl;
+    } catch (error) {
+      console.error("Unable to start order payment:", error);
+      toast.error(
+        error instanceof Error ? error.message : "Unable to start payment. Please try again."
+      );
+      setPayingOrderId(null);
+    }
   };
 
   const getStatusClass = (status: string) => {
@@ -174,21 +196,36 @@ export function MyOrders() {
                   </p>
                 </div>
 
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() =>
-                    router.push(
-                      `/orders/${encodeURIComponent(
-                        order.orderNumber
-                      )}`
-                    )
-                  }
-                  className="border-[#3E8F96] text-[#3E8F96] hover:bg-[#E8F4F4]"
-                >
-                  View Order
-                  <ChevronRight className="ml-1 size-4" />
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      router.push(
+                        `/orders/${encodeURIComponent(
+                          order.orderNumber
+                        )}`
+                      )
+                    }
+                    className="border-[#3E8F96] text-[#3E8F96] hover:bg-[#E8F4F4]"
+                  >
+                    View Order
+                    <ChevronRight className="ml-1 size-4" />
+                  </Button>
+
+                  {order.status.toLowerCase() === "pending" &&
+                    (!order.enquiryId || Boolean(order.approvedAtUtc)) && (
+                      <Button
+                        type="button"
+                        disabled={payingOrderId === order.id}
+                        onClick={() => void handlePayNow(order.id)}
+                        className="bg-[#F5821F] text-white hover:bg-[#df7115]"
+                      >
+                        <CreditCard className="mr-2 size-4" />
+                        {payingOrderId === order.id ? "Redirecting..." : "Pay Now"}
+                      </Button>
+                    )}
+                </div>
               </div>
             </div>
           </section>
