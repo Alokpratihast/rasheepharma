@@ -15,6 +15,7 @@ public class OrderService : IOrderService
     private readonly IProductVariantRepository _variantRepository;
     private readonly IEnquiryRepository _enquiryRepository;
     private readonly IQuotationRepository _quotationRepository;
+    private readonly IPaymentRepository _paymentRepository;
     private readonly IUnitOfWork _unitOfWork;
 
     public OrderService(
@@ -24,6 +25,7 @@ public class OrderService : IOrderService
         IProductVariantRepository variantRepository,
         IEnquiryRepository enquiryRepository,
         IQuotationRepository quotationRepository,
+        IPaymentRepository paymentRepository,
         IUnitOfWork unitOfWork)
     {
         _orderRepository = orderRepository;
@@ -32,6 +34,7 @@ public class OrderService : IOrderService
         _variantRepository = variantRepository;
         _enquiryRepository = enquiryRepository;
         _quotationRepository = quotationRepository;
+        _paymentRepository = paymentRepository;
         _unitOfWork = unitOfWork;
     }
 
@@ -458,15 +461,28 @@ public class OrderService : IOrderService
 
         var allowedTransitions = order.Status.ToLowerInvariant() switch
         {
-            // Pending means payment is still due. Fulfilment cannot begin until
-            // the verified payment webhook changes the order to Paid.
+            // Pending orders may only be cancelled before a Stripe checkout
+            // attempt exists. Payment completion is webhook-owned.
             "pending" => new[] { "Cancelled" },
             "paid" => new[] { "Processing" },
-            "processing" => new[] { "Shipped", "Cancelled" },
+            "processing" => new[] { "Shipped" },
             "shipped" => new[] { "Delivered" },
             "delivered" => new[] { "Completed" },
             _ => Array.Empty<string>()
         };
+
+        if (string.Equals(canonicalStatus, "Cancelled", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase))
+        {
+            var activePayment =
+                await _paymentRepository.GetActiveCheckoutByOrderIdAsync(order.Id);
+
+            if (activePayment != null)
+            {
+                throw new InvalidOperationException(
+                    "This order cannot be cancelled while a payment attempt is active.");
+            }
+        }
 
         if (!allowedTransitions.Contains(canonicalStatus, StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException(
