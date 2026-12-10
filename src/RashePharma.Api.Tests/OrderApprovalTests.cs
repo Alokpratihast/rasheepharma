@@ -154,6 +154,25 @@ public sealed class OrderApprovalTests
     }
 
     [Fact]
+    public async Task UpdateStatusAsync_DoesNotAllowFulfilmentBeforePayment()
+    {
+        var order = new Order { Id = 46, Status = "Pending", EnquiryId = 15 };
+        var orders = new Mock<IOrderRepository>();
+        orders.Setup(x => x.GetByIdAsync(order.Id)).ReturnsAsync(order);
+
+        var service = CreateService(
+            orders,
+            new Mock<IEnquiryRepository>(),
+            new Mock<IQuotationRepository>());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.UpdateStatusAsync(order.Id, new UpdateOrderStatusDto { Status = "Processing" }));
+
+        Assert.Contains("cannot transition", exception.Message);
+        orders.Verify(x => x.UpdateAsync(It.IsAny<Order>()), Times.Never);
+    }
+
+    [Fact]
     public async Task UpdateStatusAsync_RejectsInvalidStatusTransition()
     {
         var order = new Order { Id = 45, Status = "Pending" };
