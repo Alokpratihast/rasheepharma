@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RashePharma.Application.Interfaces.Services;
-using Stripe;
 
 namespace RashePharma.Api.Controllers;
 
@@ -9,14 +8,10 @@ namespace RashePharma.Api.Controllers;
 [Route("api/stripe/webhook")]
 public class StripeWebhookController : ControllerBase
 {
-    private readonly IConfiguration _configuration;
     private readonly IPaymentService _paymentService;
 
-    public StripeWebhookController(
-        IConfiguration configuration,
-        IPaymentService paymentService)
+    public StripeWebhookController(IPaymentService paymentService)
     {
-        _configuration = configuration;
         _paymentService = paymentService;
     }
 
@@ -24,60 +19,23 @@ public class StripeWebhookController : ControllerBase
     [AllowAnonymous]
     public async Task<IActionResult> HandleWebhook()
     {
-        Console.WriteLine(
-            "========== STRIPE WEBHOOK HIT ==========");
-
-        var json = await new StreamReader(
-            HttpContext.Request.Body).ReadToEndAsync();
-
-        var webhookSecret =
-            Environment.GetEnvironmentVariable(
-                "Stripe__WebhookSecret");
-
-        Console.WriteLine(
-            $"Webhook secret configured: {!string.IsNullOrWhiteSpace(webhookSecret)}");
-
-        if (string.IsNullOrWhiteSpace(webhookSecret))
-        {
-            return BadRequest(
-                "Stripe webhook secret is not configured.");
-        }
-
-        var stripeSignature =
-            Request.Headers["Stripe-Signature"].ToString();
+        using var reader = new StreamReader(Request.Body);
+        var json = await reader.ReadToEndAsync();
+        var stripeSignature = Request.Headers["Stripe-Signature"].ToString();
 
         if (string.IsNullOrWhiteSpace(stripeSignature))
-        {
-            return BadRequest(
-                "Stripe signature is missing.");
-        }
-
-        Stripe.Event stripeEvent;
+            return BadRequest("Stripe signature is missing.");
 
         try
         {
-            stripeEvent = EventUtility.ConstructEvent(
-                json,
-                stripeSignature,
-                webhookSecret,
-                throwOnApiVersionMismatch: false);
+            // Signature verification and event processing are centralized in
+            // PaymentService so every configured webhook route uses one policy.
+            await _paymentService.HandleWebhookAsync(json, stripeSignature);
+            return Ok();
         }
-        catch (StripeException ex)
+        catch (InvalidOperationException ex)
         {
-            Console.WriteLine(
-                $"Stripe webhook error: {ex.Message}");
-
-            return BadRequest(
-                $"Invalid Stripe webhook signature: {ex.Message}");
+            return BadRequest(new { message = ex.Message });
         }
-
-        Console.WriteLine(
-            $"Stripe Event Received: {stripeEvent.Type}");
-
-        await _paymentService.HandleWebhookAsync(
-            json,
-            stripeSignature);
-
-        return Ok();
     }
 }
