@@ -225,7 +225,7 @@ public class EnquiryService : IEnquiryService
 
         var allowedStatuses = new[]
         {
-            "Pending", "Contacted", "Quoted", "Closed", "Rejected"
+            "Pending", "Contacted", "Approved", "Quoted", "Closed", "Rejected"
         };
 
         if (!allowedStatuses.Contains(dto.Status, StringComparer.OrdinalIgnoreCase))
