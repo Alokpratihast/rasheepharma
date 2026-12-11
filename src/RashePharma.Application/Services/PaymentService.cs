@@ -464,7 +464,8 @@ public class PaymentService : IPaymentService
          * Stripe reports that an asynchronous payment failed.
          *
          * Payment -> Failed
-         * Order   -> remains Pending
+         * Order   -> remains at its unpaid approval status
+         *             (Approved for B2B, Pending for legacy orders)
          * Cart    -> remains untouched
          */
         if (stripeEvent.Type == "checkout.session.async_payment_failed")
