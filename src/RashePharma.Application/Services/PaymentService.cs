@@ -64,8 +64,14 @@ public class PaymentService : IPaymentService
     // 3. Only admin-approved B2B orders (or legacy direct orders)
     //    can enter checkout.
     // =========================================================
-    var requiredOrderStatus = order.EnquiryId.HasValue ? "Approved" : "Pending";
-    if (!string.Equals(order.Status, requiredOrderStatus, StringComparison.OrdinalIgnoreCase))
+    var isApprovedB2bOrder = order.EnquiryId.HasValue &&
+        (string.Equals(order.Status, "Approved", StringComparison.OrdinalIgnoreCase) ||
+         (string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase) &&
+          order.ApprovedAtUtc.HasValue));
+    var isPayableOrder = order.EnquiryId.HasValue
+        ? isApprovedB2bOrder
+        : string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase);
+    if (!isPayableOrder)
     {
         throw new InvalidOperationException(
             order.EnquiryId.HasValue
@@ -714,8 +720,14 @@ public class PaymentService : IPaymentService
             throw new InvalidOperationException(
                 "Order currency must be USD.");
         }
-        var requiredUnpaidStatus = order.EnquiryId.HasValue ? "Approved" : "Pending";
-        if (!string.Equals(order.Status, requiredUnpaidStatus, StringComparison.OrdinalIgnoreCase))
+        var isApprovedB2bOrder = order.EnquiryId.HasValue &&
+            (string.Equals(order.Status, "Approved", StringComparison.OrdinalIgnoreCase) ||
+             (string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase) &&
+              order.ApprovedAtUtc.HasValue));
+        var isUnpaidOrder = order.EnquiryId.HasValue
+            ? isApprovedB2bOrder
+            : string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase);
+        if (!isUnpaidOrder)
         {
             throw new InvalidOperationException(
                 order.EnquiryId.HasValue
