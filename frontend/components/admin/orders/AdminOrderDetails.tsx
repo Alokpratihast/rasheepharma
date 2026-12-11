@@ -117,6 +117,8 @@ export function AdminOrderDetails() {
     switch (order.status.toLowerCase()) {
       case "pending":
         return ["Pending", "Cancelled"];
+      case "approved":
+        return ["Approved", "Cancelled"];
       case "paid":
         return ["Paid", "Processing"];
       case "processing":
