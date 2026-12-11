@@ -451,7 +451,7 @@ public class OrderService : IOrderService
 
         var allowedStatuses = new[]
         {
-            "Pending", "Processing", "Shipped", "Delivered", "Completed", "Cancelled"
+            "Pending", "Approved", "Processing", "Shipped", "Delivered", "Completed", "Cancelled"
         };
         var canonicalStatus = allowedStatuses.FirstOrDefault(
             status => string.Equals(status, requestedStatus, StringComparison.OrdinalIgnoreCase));
@@ -461,8 +461,11 @@ public class OrderService : IOrderService
 
         var allowedTransitions = order.Status.ToLowerInvariant() switch
         {
-            // Unpaid orders can only be cancelled before an active checkout exists.
-            "pending" => new[] { "Cancelled" },
+            // Legacy B2B orders were created as Pending with ApprovedAtUtc.
+            // Allow those already-approved records to be normalized to Approved.
+            "pending" => order.EnquiryId.HasValue && order.ApprovedAtUtc.HasValue
+                ? new[] { "Approved", "Cancelled" }
+                : new[] { "Cancelled" },
             "approved" => new[] { "Cancelled" },
             "paid" => new[] { "Processing" },
             "processing" => new[] { "Shipped" },
