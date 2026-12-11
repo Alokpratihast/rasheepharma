@@ -309,8 +309,8 @@ public class OrderService : IOrderService
         if (!enquiry.UserId.HasValue)
             throw new InvalidOperationException("Only enquiries submitted by registered customers can be converted to orders.");
 
-        if (new[] { "Approved", "Rejected", "Closed" }.Contains(enquiry.Status, StringComparer.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"An enquiry with status {enquiry.Status} cannot be approved.");
+        if (!string.Equals(enquiry.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Approve the enquiry before creating the final order.");
 
         if (string.IsNullOrWhiteSpace(enquiry.ShippingAddressLine1) ||
             string.IsNullOrWhiteSpace(enquiry.ShippingCity) ||
@@ -362,7 +362,7 @@ public class OrderService : IOrderService
                 OrderNumber = GenerateOrderNumber(),
                 Currency = quotation.Currency,
                 TotalAmount = total,
-                Status = "Pending",
+                Status = "Approved",
                 ShippingAddressLine1 = enquiry.ShippingAddressLine1,
                 ShippingAddressLine2 = enquiry.ShippingAddressLine2,
                 ShippingCity = enquiry.ShippingCity,
@@ -392,8 +392,8 @@ public class OrderService : IOrderService
             await _orderRepository.AddStatusHistoryAsync(new OrderStatusHistory
             {
                 OrderId = order.Id,
-                Status = "Pending",
-                Comment = $"Created from approved enquiry {enquiry.EnquiryNumber} and quotation {quotation.QuoteNumber}."
+                Status = "Approved",
+                Comment = $"Final order approved from enquiry {enquiry.EnquiryNumber} and quotation {quotation.QuoteNumber}."
             });
 
             enquiry.Status = "Approved";
@@ -461,9 +461,9 @@ public class OrderService : IOrderService
 
         var allowedTransitions = order.Status.ToLowerInvariant() switch
         {
-            // Pending orders may only be cancelled before a Stripe checkout
-            // attempt exists. Payment completion is webhook-owned.
+            // Unpaid orders can only be cancelled before an active checkout exists.
             "pending" => new[] { "Cancelled" },
+            "approved" => new[] { "Cancelled" },
             "paid" => new[] { "Processing" },
             "processing" => new[] { "Shipped" },
             "shipped" => new[] { "Delivered" },
@@ -472,7 +472,8 @@ public class OrderService : IOrderService
         };
 
         if (string.Equals(canonicalStatus, "Cancelled", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase))
+            (string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(order.Status, "Approved", StringComparison.OrdinalIgnoreCase)))
         {
             var activePayment =
                 await _paymentRepository.GetActiveCheckoutByOrderIdAsync(order.Id);
