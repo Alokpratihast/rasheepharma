@@ -183,6 +183,7 @@ public sealed class QuotationServiceEditTests
     {
         Id = 15,
         Email = "customer@example.test",
+        Status = "Approved",
         UserId = 7,
         Items = new List<EnquiryItem>
         {
