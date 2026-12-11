@@ -65,12 +65,33 @@ public sealed class OrderApprovalTests
         Assert.NotNull(result);
         Assert.Equal(301, result.Id);
         Assert.Equal(200m, result.TotalAmount);
+        Assert.Equal("Approved", result.Status);
+        Assert.Equal("Approved", createdOrder?.Status);
         Assert.Equal(10, Assert.Single(result.Items).Quantity);
         Assert.Equal(20m, Assert.Single(result.Items).UnitPrice);
         Assert.Equal("Approved", enquiry.Status);
         Assert.Equal("Accepted", quotation.Status);
         Assert.NotNull(createdOrder?.ApprovedAtUtc);
         transaction.Verify(x => x.CommitAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task ApproveEnquiryAsync_RequiresFirstStageApprovalBeforeOrderCreation()
+    {
+        var enquiry = EnquiryFixture();
+        enquiry.Status = "Pending";
+        var orders = new Mock<IOrderRepository>();
+        orders.Setup(x => x.GetByEnquiryIdAsync(enquiry.Id)).ReturnsAsync((Order?)null);
+        var enquiries = new Mock<IEnquiryRepository>();
+        enquiries.Setup(x => x.GetByIdAsync(enquiry.Id)).ReturnsAsync(enquiry);
+
+        var service = CreateService(orders, enquiries, new Mock<IQuotationRepository>());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.ApproveEnquiryAsync(enquiry.Id));
+
+        Assert.Contains("Approve the enquiry before", exception.Message);
+        orders.Verify(x => x.AddAsync(It.IsAny<Order>()), Times.Never);
     }
 
     [Fact]
@@ -106,7 +127,7 @@ public sealed class OrderApprovalTests
             OrderNumber = "ORD-EXISTING",
             Currency = "USD",
             TotalAmount = 200m,
-            Status = "Pending",
+            Status = "Approved",
             ShippingAddressLine1 = "12 Main Road",
             ShippingCity = "Bengaluru",
             ShippingPostalCode = "560001",
@@ -176,7 +197,7 @@ public sealed class OrderApprovalTests
     [Fact]
     public async Task UpdateStatusAsync_RejectsCancellationWhileCheckoutIsActive()
     {
-        var order = new Order { Id = 47, Status = "Pending" };
+        var order = new Order { Id = 47, Status = "Approved", EnquiryId = 15 };
         var orders = new Mock<IOrderRepository>();
         orders.Setup(x => x.GetByIdAsync(order.Id)).ReturnsAsync(order);
 
@@ -234,7 +255,7 @@ public sealed class OrderApprovalTests
             OrderNumber = "ORD-CONCURRENT",
             TotalAmount = 200m,
             Currency = "USD",
-            Status = "Pending",
+            Status = "Approved",
             Items = new List<OrderItem>
             {
                 new() { ProductVariantId = 31, ProductName = "Test product", Quantity = 10, UnitPrice = 20m }
@@ -302,7 +323,7 @@ public sealed class OrderApprovalTests
         Id = 15,
         UserId = 7,
         EnquiryNumber = "ENQ-15",
-        Status = "Quoted",
+        Status = "Approved",
         ShippingAddressLine1 = "12 Main Road",
         ShippingCity = "Bengaluru",
         ShippingPostalCode = "560001",
