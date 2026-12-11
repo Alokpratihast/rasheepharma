@@ -213,8 +213,9 @@ export function MyOrders() {
                     <ChevronRight className="ml-1 size-4" />
                   </Button>
 
-                  {order.status.toLowerCase() === "pending" &&
-                    (!order.enquiryId || Boolean(order.approvedAtUtc)) && (
+                  {((order.enquiryId
+                    ? order.status.toLowerCase() === "approved"
+                    : order.status.toLowerCase() === "pending")) && (
                       <Button
                         type="button"
                         disabled={payingOrderId === order.id}
