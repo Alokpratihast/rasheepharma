@@ -52,6 +52,39 @@ public class BulkUploadServiceManifestTests
     }
 
     [Fact]
+    public async Task CreateUploadTargetsAsync_OneThousandImages_ShouldCreateTargets()
+    {
+        var files = new List<BulkUploadFileDescriptor>
+        {
+            new("products.xlsx", ExcelContentType, 1024, "Excel")
+        };
+        files.AddRange(Enumerable.Range(1, 1000).Select(index =>
+            new BulkUploadFileDescriptor($"product-{index}.jpg", "image/jpeg", 2048, "Image")));
+
+        var result = await CreateService().CreateUploadTargetsAsync(files);
+
+        Assert.Equal(1001, result.Count);
+        Assert.Equal(1001, _storage.CreateTargetCallCount);
+    }
+
+    [Fact]
+    public async Task CreateUploadTargetsAsync_OneThousandAndOneImages_ShouldThrow()
+    {
+        var files = new List<BulkUploadFileDescriptor>
+        {
+            new("products.xlsx", ExcelContentType, 1024, "Excel")
+        };
+        files.AddRange(Enumerable.Range(1, 1001).Select(index =>
+            new BulkUploadFileDescriptor($"product-{index}.jpg", "image/jpeg", 2048, "Image")));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreateService().CreateUploadTargetsAsync(files));
+
+        Assert.Equal(0, _storage.EnsureContainerCallCount);
+        Assert.Equal(0, _storage.CreateTargetCallCount);
+    }
+
+    [Fact]
     public async Task CreateUploadTargetsAsync_ExcelMissing_ShouldThrow()
     {
         var files = new List<BulkUploadFileDescriptor>
