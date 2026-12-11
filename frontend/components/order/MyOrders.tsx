@@ -214,7 +214,8 @@ export function MyOrders() {
                   </Button>
 
                   {(order.enquiryId
-                    ? order.status.toLowerCase() === "approved"
+                    ? order.status.toLowerCase() === "approved" ||
+                      (order.status.toLowerCase() === "pending" && Boolean(order.approvedAtUtc))
                     : order.status.toLowerCase() === "pending") && (
                       <Button
                         type="button"
