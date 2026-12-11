@@ -56,6 +56,21 @@ public sealed class QuotationServiceEditTests
 }
 
     [Fact]
+    public async Task CreateAsync_WhenEnquiryIsNotApproved_RejectsBeforeCreatingQuotation()
+    {
+        var enquiry = EnquiryFixture();
+        enquiry.Status = "Pending";
+        _enquiries.Setup(x => x.GetByIdAsync(enquiry.Id)).ReturnsAsync(enquiry);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _service.CreateAsync(CreateDto(), 7));
+
+        Assert.Contains("Approve the enquiry", exception.Message);
+        _quotations.Verify(x => x.AddAsync(It.IsAny<Quotation>()), Times.Never);
+        _email.Verify(x => x.ProcessPendingNotificationsAsync(It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
     public async Task CreateAsync_WhenQuotationAlreadyExists_RejectsDuplicateAndDoesNotSend()
     {
         var enquiry = EnquiryFixture();
