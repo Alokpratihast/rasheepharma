@@ -440,6 +440,10 @@ namespace RashePharma.Infrastructure.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
+                    b.Property<string>("ImageStorageKey")
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -1238,7 +1242,8 @@ namespace RashePharma.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("EnquiryId");
+                    b.HasIndex("EnquiryId")
+                        .IsUnique();
 
                     b.HasIndex("QuoteNumber")
                         .IsUnique();

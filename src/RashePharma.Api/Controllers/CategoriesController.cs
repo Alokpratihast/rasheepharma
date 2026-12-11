@@ -59,6 +59,41 @@ public class CategoriesController : ControllerBase
         return Ok(categories);
     }
 
+
+    [HttpGet("{id:int}/image")]
+    public async Task<IActionResult> GetImage(int id)
+    {
+        try {
+            var image = await _categoryService.GetImageAsync(id);
+            return image == null ? NotFound() : File(image.Value.Stream, image.Value.ContentType, enableRangeProcessing: true);
+        }
+        catch (FileNotFoundException) { return NotFound(); }
+        catch (ArgumentException) { return NotFound(); }
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("{id:int}/image")]
+    [RequestSizeLimit(6 * 1024 * 1024)]
+    public async Task<ActionResult<CategoryDetailsDto>> UploadImage(int id, IFormFile? file)
+    {
+        if (file == null || file.Length == 0) return BadRequest(new { message = "Image file is required." });
+        if (file.Length > 5 * 1024 * 1024) return BadRequest(new { message = "Image size cannot exceed 5 MB." });
+        try {
+            await using var stream = file.OpenReadStream();
+            var category = await _categoryService.UploadImageAsync(id, stream, file.FileName, file.ContentType);
+            return category == null ? NotFound() : Ok(category);
+        }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpDelete("{id:int}/image")]
+    public async Task<IActionResult> RemoveImage(int id)
+    {
+        var removed = await _categoryService.RemoveImageAsync(id);
+        return removed ? NoContent() : NotFound();
+    }
+
     // =========================
     // ADMIN APIs
     // =========================

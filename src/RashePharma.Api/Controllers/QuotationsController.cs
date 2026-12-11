@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using RashePharma.Application.DTOs.Quotations;
 using RashePharma.Application.Interfaces.Services;
 
@@ -170,6 +171,43 @@ public class QuotationsController : ControllerBase
                 message = ex.Message
             });
         }
+        catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+        {
+            return Conflict(new
+            {
+                message = "A quotation already exists for this enquiry. Edit the existing quotation instead."
+            });
+        }
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPut("{id:int}")]
+    public async Task<ActionResult<QuotationDetailsDto>> Update(int id, UpdateQuotationDto dto)
+    {
+        try
+        {
+            var result = await _quotationService.UpdateAsync(id, dto);
+            return result == null ? NotFound() : Ok(result);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPut("{id:int}/resend")]
+    public async Task<ActionResult<QuotationDetailsDto>> UpdateAndResend(int id, UpdateQuotationDto dto)
+    {
+        try
+        {
+            var result = await _quotationService.UpdateAndResendAsync(id, dto);
+            return result == null ? NotFound() : Ok(result);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
     }
 
     [Authorize(Roles = "Admin")]
@@ -178,15 +216,32 @@ public class QuotationsController : ControllerBase
         int id,
         UpdateQuotationStatusDto dto)
     {
-        var updated =
-            await _quotationService.UpdateStatusAsync(
-                id,
-                dto);
 
-        if (!updated)
-            return NotFound();
 
-        return NoContent();
+        try
+        {
+            var updated = await _quotationService.UpdateStatusAsync(id, dto);
+            if (!updated)
+                return NotFound();
+
+            return NoContent();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException exception)
+    {
+        for (Exception? current = exception; current != null; current = current.InnerException)
+        {
+            var numberProperty = current.GetType().GetProperty("Number");
+            if (numberProperty?.GetValue(current) is int number && number is 2601 or 2627)
+                return true;
+        }
+
+        return false;
     }
 
     private int? GetCurrentUserId()
