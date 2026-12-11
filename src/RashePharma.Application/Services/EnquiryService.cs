@@ -227,11 +227,28 @@ public class EnquiryService : IEnquiryService
         {
             "Pending", "Contacted", "Approved", "Quoted", "Closed", "Rejected"
         };
+        var requestedStatus = allowedStatuses.FirstOrDefault(
+            status => string.Equals(status, dto.Status.Trim(), StringComparison.OrdinalIgnoreCase));
 
-        if (!allowedStatuses.Contains(dto.Status, StringComparer.OrdinalIgnoreCase))
+        if (requestedStatus == null)
             throw new InvalidOperationException($"Invalid enquiry status '{dto.Status}'.");
 
-        enquiry.Status = dto.Status;
+        var allowedTransitions = enquiry.Status.ToLowerInvariant() switch
+        {
+            "pending" => new[] { "Contacted", "Approved", "Rejected", "Closed" },
+            "contacted" => new[] { "Approved", "Rejected", "Closed" },
+            "quoted" => new[] { "Approved", "Rejected", "Closed" },
+            "approved" => new[] { "Approved" },
+            "rejected" => new[] { "Rejected" },
+            "closed" => new[] { "Closed" },
+            _ => Array.Empty<string>()
+        };
+
+        if (!allowedTransitions.Contains(requestedStatus, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Enquiry status cannot transition from '{enquiry.Status}' to '{requestedStatus}'.");
+
+        enquiry.Status = requestedStatus;
         enquiry.UpdatedAt = DateTime.UtcNow;
         await _enquiryRepository.UpdateAsync(enquiry);
         await _unitOfWork.SaveChangesAsync();
