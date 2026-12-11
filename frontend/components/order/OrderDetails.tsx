@@ -78,9 +78,10 @@ export function OrderDetails({ order }: OrderDetailsProps) {
     }
   };
 
-  const isPending =
-    order.status.toLowerCase() === "pending";
-  const canPay = isPending && (!order.enquiryId || Boolean(order.approvedAtUtc));
+  const isPending = order.status.toLowerCase() === "pending";
+  const canPay = order.enquiryId
+    ? order.status.toLowerCase() === "approved"
+    : isPending;
 
   return (
     <div className="space-y-6">
