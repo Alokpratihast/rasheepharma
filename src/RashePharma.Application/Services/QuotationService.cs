@@ -338,6 +338,8 @@ public class QuotationService : IQuotationService
         if (dto == null) throw new ArgumentNullException(nameof(dto));
         var currency = ValidateQuotationHeader(dto.Currency, dto.ValidUntil, dto.Notes);
         var enquiry = await _enquiryRepository.GetByIdAsync(dto.EnquiryId) ?? throw new InvalidOperationException("Enquiry not found.");
+        if (!string.Equals(enquiry.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Approve the enquiry before creating a quotation.");
         if (string.IsNullOrWhiteSpace(enquiry.Email)) throw new InvalidOperationException("Customer email is required to send the quotation.");
         if ((await _quotationRepository.GetByEnquiryIdAsync(dto.EnquiryId)).Count > 0)
             throw new InvalidOperationException("A quotation already exists for this enquiry. Edit the existing quotation instead.");
@@ -437,6 +439,8 @@ public class QuotationService : IQuotationService
         // includes the Enquiry navigation, but does not include Enquiry.Items.
         var enquiry = await _enquiryRepository.GetByIdAsync(quotation.EnquiryId) ??
             throw new InvalidOperationException("Enquiry not found.");
+        if (!string.Equals(enquiry.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Only an approved enquiry can have its quotation edited.");
 
         var replacements = await BuildQuotationItemsAsync(enquiry, dto.Items);
         foreach (var current in quotation.Items)
