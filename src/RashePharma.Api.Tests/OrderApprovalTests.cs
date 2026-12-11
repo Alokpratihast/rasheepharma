@@ -190,8 +190,45 @@ public sealed class OrderApprovalTests
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => service.UpdateStatusAsync(order.Id, new UpdateOrderStatusDto { Status = "Approved" }));
 
-        Assert.Contains("Invalid order status", exception.Message);
+        Assert.Contains("cannot transition", exception.Message);
         orders.Verify(x => x.UpdateAsync(It.IsAny<Order>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateStatusAsync_NormalizesLegacyApprovedB2bOrder()
+    {
+        var order = new Order
+        {
+            Id = 49,
+            Status = "Pending",
+            EnquiryId = 15,
+            ApprovedAtUtc = DateTime.UtcNow
+        };
+        var orders = new Mock<IOrderRepository>();
+        orders.Setup(x => x.GetByIdAsync(order.Id)).ReturnsAsync(order);
+        orders.Setup(x => x.UpdateAsync(It.IsAny<Order>())).Returns(Task.CompletedTask);
+        orders.Setup(x => x.AddStatusHistoryAsync(It.IsAny<OrderStatusHistory>())).Returns(Task.CompletedTask);
+
+        var unitOfWork = new Mock<IUnitOfWork>();
+        unitOfWork.Setup(x => x.SaveChangesAsync()).ReturnsAsync(1);
+        var service = new OrderService(
+            orders.Object,
+            Mock.Of<ICartRepository>(),
+            Mock.Of<IAddressRepository>(),
+            Mock.Of<IProductVariantRepository>(),
+            Mock.Of<IEnquiryRepository>(),
+            Mock.Of<IQuotationRepository>(),
+            Mock.Of<IPaymentRepository>(),
+            unitOfWork.Object);
+
+        var updated = await service.UpdateStatusAsync(
+            order.Id,
+            new UpdateOrderStatusDto { Status = "Approved" });
+
+        Assert.True(updated);
+        Assert.Equal("Approved", order.Status);
+        orders.Verify(x => x.AddStatusHistoryAsync(
+            It.Is<OrderStatusHistory>(history => history.Status == "Approved")), Times.Once);
     }
 
     [Fact]
