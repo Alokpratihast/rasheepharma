@@ -125,15 +125,22 @@ public class EnquiriesController : ControllerBase
         int id,
         UpdateEnquiryStatusDto dto)
     {
-        var updated =
-            await _enquiryService.UpdateStatusAsync(
-                id,
-                dto);
+        try
+        {
+            var updated =
+                await _enquiryService.UpdateStatusAsync(
+                    id,
+                    dto);
 
-        if (!updated)
-            return NotFound();
+            if (!updated)
+                return NotFound();
 
-        return NoContent();
+            return NoContent();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     private int? GetCurrentUserId()
