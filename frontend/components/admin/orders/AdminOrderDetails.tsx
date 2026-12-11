@@ -116,7 +116,9 @@ export function AdminOrderDetails() {
   const availableStatusOptions = (() => {
     switch (order.status.toLowerCase()) {
       case "pending":
-        return ["Pending", "Cancelled"];
+        return order.enquiryId && order.approvedAtUtc
+          ? ["Pending", "Approved", "Cancelled"]
+          : ["Pending", "Cancelled"];
       case "approved":
         return ["Approved", "Cancelled"];
       case "paid":
