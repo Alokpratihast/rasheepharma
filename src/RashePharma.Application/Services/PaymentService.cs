@@ -391,7 +391,8 @@ public class PaymentService : IPaymentService
          * Customer opened Checkout but did not complete payment.
          *
          * Payment -> Cancelled
-         * Order   -> remains Pending
+         * Order   -> remains at its unpaid approval status
+         *             (Approved for B2B, Pending for legacy orders)
          * Cart    -> remains untouched
          */
         if (stripeEvent.Type == "checkout.session.expired")
