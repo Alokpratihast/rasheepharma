@@ -822,7 +822,7 @@ const [approvalLoading, setApprovalLoading] = useState(false);
                       className="inline-flex items-center gap-2 rounded-lg bg-green-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"
                     >
                       {approvalLoading ? <Loader2 className="size-4 animate-spin" /> : null}
-                      {approvalLoading ? "Approving..." : "Approve & Create Order"}
+                      {approvalLoading ? "Approving order..." : "Final Approve & Create Order"}
                     </button>
                   </div>
                 )}
