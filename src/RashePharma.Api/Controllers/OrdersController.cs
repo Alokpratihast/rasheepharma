@@ -53,6 +53,24 @@ public async Task<ActionResult<List<OrderListDto>>> GetAllOrders()
 
 
 [Authorize(Roles = "Admin")]
+[HttpPost("admin/enquiries/{enquiryId:int}/approve")]
+public async Task<ActionResult<OrderDetailsDto>> ApproveEnquiry(int enquiryId)
+{
+    try
+    {
+        var order = await _orderService.ApproveEnquiryAsync(enquiryId);
+        if (order == null)
+            return NotFound(new { message = "Enquiry not found." });
+
+        return Ok(order);
+    }
+    catch (InvalidOperationException ex)
+    {
+        return BadRequest(new { message = ex.Message });
+    }
+}
+
+[Authorize(Roles = "Admin")]
 [HttpGet("admin/{id:int}")]
 public async Task<ActionResult<OrderDetailsDto>> GetAdminOrderById(int id)
 {
