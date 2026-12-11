@@ -786,7 +786,7 @@ const [approvalLoading, setApprovalLoading] = useState(false);
                   </div>
                 </div>
 
-                {selectedEnquiry.status.toLowerCase() === "pending" && (
+                {["pending", "contacted", "quoted"].includes(selectedEnquiry.status.toLowerCase()) && (
                   <div className="mt-6 flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="text-sm font-semibold text-amber-900">Step 1: Review enquiry</p>
