@@ -80,7 +80,8 @@ export function OrderDetails({ order }: OrderDetailsProps) {
 
   const isPending = order.status.toLowerCase() === "pending";
   const canPay = order.enquiryId
-    ? order.status.toLowerCase() === "approved"
+    ? order.status.toLowerCase() === "approved" ||
+      (isPending && Boolean(order.approvedAtUtc))
     : isPending;
 
   return (
