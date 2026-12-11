@@ -244,18 +244,46 @@ const [approvalLoading, setApprovalLoading] = useState(false);
       }
     };
 
+    const handleEnquiryStatusChange = async (status: "Approved" | "Rejected") => {
+      if (!token || !selectedEnquiry) return;
+      setApprovalLoading(true);
+      setQuotationError("");
+      try {
+        await enquiryService.updateStatus(selectedEnquiry.id, status, token);
+        const updatedEnquiry = { ...selectedEnquiry, status };
+        setSelectedEnquiry(updatedEnquiry);
+        setEnquiries((current) => current.map((item) =>
+          item.id === selectedEnquiry.id ? { ...item, status } : item
+        ));
+        setQuotationSuccess(
+          status === "Approved"
+            ? "Enquiry approved. You can now create and send the quotation."
+            : "Enquiry rejected."
+        );
+      } catch (err) {
+        setQuotationError(err instanceof Error ? err.message : "Failed to update enquiry status.");
+      } finally {
+        setApprovalLoading(false);
+      }
+    };
+
     const handleApproveEnquiry = async () => {
       if (!token || !selectedEnquiry) return;
       setApprovalLoading(true);
+      setQuotationError("");
       try {
         const order = await orderService.approveEnquiry(selectedEnquiry.id);
-        setSelectedEnquiry({ ...selectedEnquiry, status: "Approved" });
         setEnquiries((current) => current.map((item) =>
           item.id === selectedEnquiry.id ? { ...item, status: "Approved" } : item
         ));
-        setQuotationSuccess(`Approved successfully. Order ${order.orderNumber} has been created.`);
+        if (existingQuotation) {
+          setExistingQuotation({ ...existingQuotation, status: "Accepted" });
+        }
+        setQuotationSuccess(
+          `Final approval completed. Order ${order.orderNumber} has been created and is awaiting payment.`
+        );
       } catch (err) {
-        setQuotationError(err instanceof Error ? err.message : "Failed to approve enquiry.");
+        setQuotationError(err instanceof Error ? err.message : "Failed to approve order.");
       } finally {
         setApprovalLoading(false);
       }
@@ -758,7 +786,34 @@ const [approvalLoading, setApprovalLoading] = useState(false);
                   </div>
                 </div>
 
-                {!showQuotationForm && existingQuotation?.status?.toLowerCase() === "sent" && selectedEnquiry.status.toLowerCase() !== "approved" && (
+                {selectedEnquiry.status.toLowerCase() === "pending" && (
+                  <div className="mt-6 flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-sm font-semibold text-amber-900">Step 1: Review enquiry</p>
+                      <p className="mt-1 text-xs text-amber-800">Approve the enquiry before creating and sending its quotation.</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleEnquiryStatusChange("Rejected")}
+                        disabled={approvalLoading}
+                        className="rounded-lg border border-red-300 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                      >
+                        Reject Enquiry
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEnquiryStatusChange("Approved")}
+                        disabled={approvalLoading}
+                        className="rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"
+                      >
+                        {approvalLoading ? "Updating..." : "Approve Enquiry"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!showQuotationForm && existingQuotation?.status?.toLowerCase() === "sent" && selectedEnquiry.status.toLowerCase() === "approved" && (
                   <div className="mt-6 flex justify-end">
                     <button
                       type="button"
@@ -780,11 +835,15 @@ const [approvalLoading, setApprovalLoading] = useState(false);
                         Quotation
                       </h3>
                       <p className="mt-1 text-xs text-gray-500">
-                        Set the final quantity and USD unit price. Approval creates a payable order.
+                        Create and send the quotation after enquiry approval. A separate final approval creates the payable order.
                       </p>
                     </div>
 
-                    {!showQuotationForm && !quotationSuccess && (
+                    {!showQuotationForm &&
+                      selectedEnquiry.status.toLowerCase() === "approved" &&
+                      existingQuotation?.status?.toLowerCase() !== "accepted" &&
+                      existingQuotation?.status?.toLowerCase() !== "rejected" &&
+                      existingQuotation?.status?.toLowerCase() !== "expired" && (
                       <button
                         type="button"
                         onClick={() => {
