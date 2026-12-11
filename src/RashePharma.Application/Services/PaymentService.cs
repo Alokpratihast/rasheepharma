@@ -61,18 +61,21 @@ public class PaymentService : IPaymentService
             "You are not authorized to pay for this order.");
     }
     // =========================================================
-    // 3. Order must still be pending
+    // 3. Only admin-approved B2B orders (or legacy direct orders)
+    //    can enter checkout.
     // =========================================================
-    if (order.Status != "Pending")
+    var requiredOrderStatus = order.EnquiryId.HasValue ? "Approved" : "Pending";
+    if (!string.Equals(order.Status, requiredOrderStatus, StringComparison.OrdinalIgnoreCase))
     {
         throw new InvalidOperationException(
-            "Only pending orders can be paid.");
+            order.EnquiryId.HasValue
+                ? "Only admin-approved B2B orders can be paid."
+                : "Only pending orders can be paid.");
     }
-    // B2B orders are payable only after an admin approval has been recorded.
     if (order.EnquiryId.HasValue && !order.ApprovedAtUtc.HasValue)
     {
         throw new InvalidOperationException(
-            "This enquiry has not been approved for payment.");
+            "This B2B order has no final admin approval timestamp.");
     }
     // =========================================================
     // 4. Only USD payments are supported
@@ -709,10 +712,13 @@ public class PaymentService : IPaymentService
             throw new InvalidOperationException(
                 "Order currency must be USD.");
         }
-        if (!string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase))
+        var requiredUnpaidStatus = order.EnquiryId.HasValue ? "Approved" : "Pending";
+        if (!string.Equals(order.Status, requiredUnpaidStatus, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                "Only an unpaid pending order can be completed by this payment session.");
+                order.EnquiryId.HasValue
+                    ? "Only an unpaid admin-approved B2B order can be completed by this payment session."
+                    : "Only an unpaid pending order can be completed by this payment session.");
         }
         if (order.TotalAmount < 200m)
         {
