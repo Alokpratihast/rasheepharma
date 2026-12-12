@@ -165,11 +165,8 @@ export function MyEnquiries() {
     }
 
     try {
-      // Defer state updates until after the effect/callback has yielded.
-      await Promise.resolve();
-      setLoadError(false);
-      setLoading(true);
       const result = await customerEnquiryService.getMyEnquiries(page, PAGE_SIZE);
+      setLoadError(false);
       setData(result);
     } catch (error) {
       console.error("Failed to load customer enquiries:", error);
