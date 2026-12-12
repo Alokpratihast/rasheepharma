@@ -1,12 +1,13 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Plus, Send, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { Country } from "react-phone-number-input";
 
 import { Button } from "@/components/ui/button";
 import { PhoneCountryFields } from "@/components/forms/PhoneCountryFields";
+import { CheckoutAddress } from "@/components/checkout/CheckoutAddress";
 import { productService } from "@/services/product.service";
 import { enquiryService } from "@/services/enquiry.service";
 import { useAuth } from "@/components/providers/AuthProvider";
@@ -174,6 +175,11 @@ function EnquiryFormContent({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [addressId, setAddressId] = useState<number | null>(null);
+  const handleAddressSelect = useCallback((selectedId: number) => {
+    setAddressId(selectedId);
+    setError("");
+  }, []);
 
   const loadingProducts = !productsLoaded;
   const isProductEnquiry = Boolean(productVariantId || initialProductId);
@@ -345,10 +351,16 @@ function EnquiryFormContent({
       return;
     }
 
+    if (!addressId) {
+      setError("Please select or add a delivery address before submitting your enquiry.");
+      return;
+    }
+
     try {
       setSubmitting(true);
       const enquiry = await enquiryService.create(
         {
+          addressId,
           customerName: customerName.trim(),
           email: email.trim(),
           phoneNumber: phoneNumber || null,
