@@ -73,7 +73,7 @@ export function EnquiryDetailsPage() {
     return () => { active = false; };
   }, [authLoading, id, isAuthenticated, token]);
 
-  if (authLoading || loading) {
+  if (authLoading || (isAuthenticated && token && Number.isInteger(id) && id > 0 && loading)) {
     return <div className="flex min-h-[360px] items-center justify-center gap-2 text-sm text-gray-500"><Loader2 className="size-5 animate-spin" />Loading enquiry...</div>;
   }
 
