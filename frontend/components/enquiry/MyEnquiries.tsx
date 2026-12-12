@@ -161,11 +161,12 @@ export function MyEnquiries() {
 
   const load = useCallback(async () => {
     if (!isAuthenticated) {
-      setLoading(false);
       return;
     }
 
     try {
+      // Defer state updates until after the effect/callback has yielded.
+      await Promise.resolve();
       setLoadError(false);
       setLoading(true);
       const result = await customerEnquiryService.getMyEnquiries(page, PAGE_SIZE);
@@ -183,7 +184,7 @@ export function MyEnquiries() {
     if (!authLoading) void load();
   }, [authLoading, load]);
 
-  if (authLoading || loading) {
+  if (authLoading || (isAuthenticated && loading)) {
     return (
       <div className="flex min-h-[360px] items-center justify-center gap-2 text-sm text-gray-500">
         <Loader2 className="size-5 animate-spin" />
