@@ -5,7 +5,7 @@ export interface CreateEnquiryItem {
 }
 
 export interface CreateEnquiry {
-  addressId?: number;
+  addressId: number;
   customerName: string;
   email: string;
   phoneNumber?: string | null;
