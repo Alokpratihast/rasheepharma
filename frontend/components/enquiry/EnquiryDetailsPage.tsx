@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, CalendarDays, FileText, Loader2, Printer, ShoppingBag } from "lucide-react";
+import { ArrowLeft, CalendarDays, Loader2, Printer, ShoppingBag } from "lucide-react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/components/providers/AuthProvider";
@@ -80,7 +80,7 @@ export function EnquiryDetailsPage() {
   }
 
   if (!isAuthenticated || !summary || !enquiry) {
-    return <div className="rounded-2xl border bg-white p-8 text-center"><h1 className="text-xl font-semibold text-[#1B2A4A]">Enquiry not found</h1><p className="mt-2 text-sm text-gray-500">This enquiry may not exist or may not belong to your account.</p><Button asChild className="mt-5"><Link href="/enquiries">Back to My Enquiries</Link></Button></div>;
+    return <div className="rounded-2xl border bg-white p-8 text-center"><h1 className="text-xl font-semibold text-[#1B2A4A]">Enquiry not found</h1><p className="mt-2 text-sm text-gray-500">This enquiry may not exist or may not belong to your account.</p><Link href="/enquiries" className="mt-5 inline-flex h-9 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground">Back to My Enquiries</Link></div>;
   }
 
   return (
@@ -147,7 +147,7 @@ export function EnquiryDetailsPage() {
         {summary.order ? (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <div><p className="font-semibold">{summary.order.orderNumber}</p><p className="mt-1 text-sm text-gray-500">Order: {summary.order.orderStatus} · Payment: {summary.order.paymentStatus === "Completed" ? "Paid" : summary.order.paymentStatus}</p></div>
-            <Button asChild><Link href={`/orders/${encodeURIComponent(summary.order.orderNumber)}`}><ShoppingBag className="mr-2 size-4" />View Order</Link></Button>
+            <Link href={`/orders/${encodeURIComponent(summary.order.orderNumber)}`} className="inline-flex h-9 items-center rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground"><ShoppingBag className="mr-2 size-4" />View Order</Link>
           </div>
         ) : <p className="mt-3 text-sm text-gray-500">An order will appear here after final admin approval and order creation.</p>}
       </div>
