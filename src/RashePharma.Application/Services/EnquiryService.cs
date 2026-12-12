@@ -106,13 +106,18 @@ public class EnquiryService : IEnquiryService
         if (userId == null)
             throw new InvalidOperationException("A signed-in customer is required to submit a checkout enquiry.");
 
-        Address? address = null;
-        if (dto.AddressId > 0)
-        {
-            address = await _addressRepository.GetByIdAsync(dto.AddressId);
-            if (address == null || address.UserId != userId.Value)
-                throw new InvalidOperationException("Invalid delivery address.");
-        }
+        if (dto.AddressId <= 0)
+            throw new InvalidOperationException("A delivery address is required to submit an enquiry.");
+
+        var address = await _addressRepository.GetByIdAsync(dto.AddressId);
+        if (address == null || address.UserId != userId.Value)
+            throw new InvalidOperationException("Invalid delivery address.");
+
+        if (string.IsNullOrWhiteSpace(address.AddressLine1) ||
+            string.IsNullOrWhiteSpace(address.City) ||
+            string.IsNullOrWhiteSpace(address.PostalCode) ||
+            string.IsNullOrWhiteSpace(address.Country))
+            throw new InvalidOperationException("The delivery address must include address, city, postal code and country.");
 
         await using var transaction = await _unitOfWork.BeginTransactionAsync();
         var enquiry = new Enquiry();
