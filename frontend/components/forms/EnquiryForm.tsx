@@ -485,6 +485,15 @@ function EnquiryFormContent({
         </select>
       </div>
 
+      {isAuthenticated && (
+        <div className="mt-6">
+          <CheckoutAddress
+            selectedAddressId={addressId}
+            onAddressSelect={handleAddressSelect}
+          />
+        </div>
+      )}
+
       <div className="mt-7">
         <div className="mb-3 flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
           <div>
