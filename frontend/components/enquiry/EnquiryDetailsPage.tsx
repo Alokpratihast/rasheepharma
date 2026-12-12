@@ -43,14 +43,12 @@ export function EnquiryDetailsPage() {
   useEffect(() => {
     if (authLoading) return;
     if (!isAuthenticated || !token || !Number.isInteger(id) || id <= 0) {
-      setLoading(false);
       return;
     }
 
     let active = true;
     async function load() {
       try {
-        setLoading(true);
         const [summaryResult, enquiryResult] = await Promise.all([
           customerEnquiryService.getMyEnquiry(id),
           enquiryService.getById(id, token!),
