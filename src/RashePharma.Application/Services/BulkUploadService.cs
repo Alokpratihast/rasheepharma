@@ -15,7 +15,7 @@ public class BulkUploadService : IBulkUploadService
     private const long MaxExcelFileSize = 50L * 1024 * 1024;
     private const long MaxImageFileSize = 1024L * 1024 * 1024;
     private const long MaxBatchSize = 10L * 1024 * 1024 * 1024;
-    private const int MaxImageCount = 500;
+    private const int MaxImageCount = 1000;
     private readonly IBulkUploadRepository _bulkUploadRepository;
     private readonly IProductRepository _productRepository;
     private readonly IProductVariantRepository _variantRepository;
