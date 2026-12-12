@@ -38,7 +38,7 @@ public sealed class CustomerEnquiryReadRepository : ICustomerEnquiryReadReposito
         var items = await BuildQuery(userId)
             .OrderByDescending(item => item.CreatedAt)
             .ThenByDescending(item => item.Id)
-            .Skip((page - 1) * pageSize)
+            .Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue))
             .Take(pageSize)
             .ToListAsync(cancellationToken);
 
