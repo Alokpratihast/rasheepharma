@@ -137,19 +137,15 @@ function EnquiryCard({ enquiry }: { enquiry: CustomerEnquiryListItem }) {
       </div>
 
       <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-gray-100 pt-4">
-        <Button asChild variant="outline" className="border-[#3E8F96] text-[#3E8F96]">
-          <Link href={`/enquiries/${enquiry.id}`}>
-            <FileText className="mr-2 size-4" />
-            View Details
-          </Link>
-        </Button>
+        <Link href={`/enquiries/${enquiry.id}`} className="inline-flex h-9 items-center rounded-lg border border-[#3E8F96] px-3 text-sm font-medium text-[#3E8F96]">
+          <FileText className="mr-2 size-4" />
+          View Details
+        </Link>
         {enquiry.order && (
-          <Button asChild className="bg-[#3E8F96] text-white hover:bg-[#347b81]">
-            <Link href={`/orders/${encodeURIComponent(enquiry.order.orderNumber)}`}>
-              <ShoppingBag className="mr-2 size-4" />
-              View Order
-            </Link>
-          </Button>
+          <Link href={`/orders/${encodeURIComponent(enquiry.order.orderNumber)}`} className="inline-flex h-9 items-center rounded-lg bg-[#3E8F96] px-3 text-sm font-medium text-white hover:bg-[#347b81]">
+          <ShoppingBag className="mr-2 size-4" />
+          View Order
+        </Link>
         )}
       </div>
     </article>
@@ -199,9 +195,7 @@ export function MyEnquiries() {
         <ClipboardList className="mx-auto size-10 text-[#3E8F96]" />
         <h1 className="mt-4 text-xl font-semibold text-[#1B2A4A]">Sign in to view your enquiries</h1>
         <p className="mt-2 text-sm text-gray-500">Your enquiry history is available after signing in.</p>
-        <Button asChild className="mt-5 bg-[#3E8F96] text-white">
-          <Link href="/login">Sign In</Link>
-        </Button>
+        <Link href="/login" className="mt-5 inline-flex h-9 items-center rounded-lg bg-[#3E8F96] px-4 text-sm font-medium text-white">Sign In</Link>
       </div>
     );
   }
@@ -223,9 +217,7 @@ export function MyEnquiries() {
           <ClipboardList className="mx-auto size-10 text-[#3E8F96]" />
           <h2 className="mt-4 text-xl font-semibold text-[#1B2A4A]">No enquiries yet</h2>
           <p className="mt-2 text-sm text-gray-500">Your submitted business enquiries will appear here.</p>
-          <Button asChild className="mt-5 bg-[#3E8F96] text-white">
-            <Link href="/products">Browse Products</Link>
-          </Button>
+          <Link href="/products" className="mt-5 inline-flex h-9 items-center rounded-lg bg-[#3E8F96] px-4 text-sm font-medium text-white">Browse Products</Link>
         </div>
       ) : (
         <>
