@@ -15,6 +15,17 @@ public sealed class CustomerEnquiryService : ICustomerEnquiryService
         _repository = repository;
     }
 
+    public Task<CustomerEnquiryListItemDto?> GetMyEnquiryAsync(
+        int userId,
+        int enquiryId,
+        CancellationToken cancellationToken = default)
+    {
+        if (userId <= 0 || enquiryId <= 0)
+            return Task.FromResult<CustomerEnquiryListItemDto?>(null);
+
+        return _repository.GetByIdAsync(userId, enquiryId, cancellationToken);
+    }
+
     public Task<CustomerEnquiryPageDto> GetMyEnquiriesAsync(
         int userId,
         int page,
