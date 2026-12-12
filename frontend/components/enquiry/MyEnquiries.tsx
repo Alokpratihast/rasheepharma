@@ -157,6 +157,7 @@ export function MyEnquiries() {
   const [data, setData] = useState<CustomerEnquiryPage | null>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   const load = useCallback(async () => {
     if (!isAuthenticated) {
@@ -165,11 +166,13 @@ export function MyEnquiries() {
     }
 
     try {
+      setLoadError(false);
       setLoading(true);
       const result = await customerEnquiryService.getMyEnquiries(page, PAGE_SIZE);
       setData(result);
     } catch (error) {
       console.error("Failed to load customer enquiries:", error);
+      setLoadError(true);
       toast.error("Unable to load your enquiries. Please try again.");
     } finally {
       setLoading(false);
@@ -196,6 +199,16 @@ export function MyEnquiries() {
         <h1 className="mt-4 text-xl font-semibold text-[#1B2A4A]">Sign in to view your enquiries</h1>
         <p className="mt-2 text-sm text-gray-500">Your enquiry history is available after signing in.</p>
         <Link href="/login" className="mt-5 inline-flex h-9 items-center rounded-lg bg-[#3E8F96] px-4 text-sm font-medium text-white">Sign In</Link>
+      </div>
+    );
+  }
+
+  if (loadError && !data) {
+    return (
+      <div className="rounded-2xl border border-[#e5e8e7] bg-white p-8 text-center">
+        <h1 className="text-xl font-semibold text-[#1B2A4A]">Unable to load enquiries</h1>
+        <p className="mt-2 text-sm text-gray-500">Check your connection and try again.</p>
+        <Button type="button" className="mt-5" onClick={() => void load()}>Retry</Button>
       </div>
     );
   }
