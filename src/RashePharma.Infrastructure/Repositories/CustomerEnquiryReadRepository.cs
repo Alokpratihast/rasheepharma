@@ -63,7 +63,9 @@ public sealed class CustomerEnquiryReadRepository : ICustomerEnquiryReadReposito
                 EnquiryStatus = enquiry.Status,
                 CreatedAt = enquiry.CreatedAt,
                 Quotation = _context.Quotations
-                    .Where(quotation => quotation.EnquiryId == enquiry.Id)
+                    .Where(quotation => quotation.EnquiryId == enquiry.Id &&
+                                    quotation.UserId == userId &&
+                                    quotation.Status != "Draft")
                     .OrderByDescending(quotation => quotation.CreatedAt)
                     .Select(quotation => new CustomerQuotationSummaryDto
                     {
