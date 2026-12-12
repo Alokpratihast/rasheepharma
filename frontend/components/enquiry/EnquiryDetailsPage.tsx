@@ -84,8 +84,8 @@ export function EnquiryDetailsPage() {
   }
 
   return (
-    <section className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className="space-y-6 print:space-y-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div>
           <Link href="/enquiries" className="inline-flex items-center gap-1 text-sm text-[#3E8F96]"><ArrowLeft className="size-4" /> My Enquiries</Link>
           <h1 className="mt-3 text-2xl font-bold text-[#1B2A4A]">{summary.enquiryNumber}</h1>
@@ -119,7 +119,7 @@ export function EnquiryDetailsPage() {
       <div className="rounded-2xl border border-[#e5e8e7] bg-white p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-[#1B2A4A]">Quotation</h2>
-          {quotation && <Button type="button" variant="outline" onClick={() => window.print()}><Printer className="mr-2 size-4" />Print / Save PDF</Button>}
+          {quotation && <Button type="button" variant="outline" className="print:hidden" onClick={() => window.print()}><Printer className="mr-2 size-4" />Print / Save PDF</Button>}
         </div>
         {!quotation ? (
           <p className="mt-3 text-sm text-gray-500">A quotation has not been issued yet.</p>
