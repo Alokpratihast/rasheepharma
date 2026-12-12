@@ -113,6 +113,27 @@ export function AdminOrderDetails() {
     );
   }
 
+  const availableStatusOptions = (() => {
+    switch (order.status.toLowerCase()) {
+      case "pending":
+        return order.enquiryId && order.approvedAtUtc
+          ? ["Pending", "Approved", "Cancelled"]
+          : ["Pending", "Cancelled"];
+      case "approved":
+        return ["Approved", "Cancelled"];
+      case "paid":
+        return ["Paid", "Processing"];
+      case "processing":
+        return ["Processing", "Shipped"];
+      case "shipped":
+        return ["Shipped", "Delivered"];
+      case "delivered":
+        return ["Delivered", "Completed"];
+      default:
+        return [order.status];
+    }
+  })();
+
   return (
     <section className="space-y-6">
       {/* Header */}
@@ -173,12 +194,11 @@ export function AdminOrderDetails() {
         disabled={isUpdating}
         className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-800 outline-none focus:border-[#3E8F96] focus:ring-2 focus:ring-[#3E8F96]/20 disabled:cursor-not-allowed disabled:bg-gray-50"
       >
-        <option value="Pending">Pending</option>
-        <option value="Processing">Processing</option>
-        <option value="Shipped">Shipped</option>
-        <option value="Delivered">Delivered</option>
-        <option value="Completed">Completed</option>
-        <option value="Cancelled">Cancelled</option>
+        {availableStatusOptions.map((status) => (
+          <option key={status} value={status} disabled={status === "Paid"}>
+            {status === "Paid" ? "Paid (confirmed by Stripe)" : status}
+          </option>
+        ))}
       </select>
     </div>
 

@@ -519,6 +519,17 @@ public class ApplicationDbContext : DbContext
             .HasIndex(o => o.OrderNumber)
             .IsUnique();
 
+        modelBuilder.Entity<Order>()
+            .HasOne(o => o.Enquiry)
+            .WithMany()
+            .HasForeignKey(o => o.EnquiryId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Order>()
+            .HasIndex(o => o.EnquiryId)
+            .IsUnique()
+            .HasFilter("[EnquiryId] IS NOT NULL");
+
         modelBuilder.Entity<Payment>()
             .HasIndex(p => p.StripeSessionId)
             .IsUnique()

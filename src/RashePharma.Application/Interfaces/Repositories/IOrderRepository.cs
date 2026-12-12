@@ -16,6 +16,8 @@ public interface IOrderRepository
 
     Task<Order?> GetByOrderNumberAsync(string orderNumber);
 
+    Task<Order?> GetByEnquiryIdAsync(int enquiryId);
+
     Task AddAsync(Order order);
 
     Task UpdateAsync(Order order);

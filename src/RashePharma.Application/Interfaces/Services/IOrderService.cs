@@ -14,5 +14,6 @@ public interface IOrderService
     Task<OrderDetailsDto?> GetByIdAsync(int id, int userId);
     Task<OrderDetailsDto?> GetByOrderNumberAsync(string orderNumber, int userId);
     Task<OrderDetailsDto> CreateAsync(int userId, CreateOrderDto dto);
+    Task<OrderDetailsDto?> ApproveEnquiryAsync(int enquiryId);
     Task<bool> UpdateStatusAsync(int id, UpdateOrderStatusDto dto);
 }

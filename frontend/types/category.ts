@@ -4,6 +4,6 @@ export interface Category {
 }
 export interface CategoryDetails extends Category { createdAt:string; updatedAt:string|null; }
 export interface CategoryCreateInput { name:string; slug:string; description:string|null; isActive:boolean; parentCategoryId:number|null; }
-export interface CategoryUpdateInput extends CategoryCreateInput {}
+export type CategoryUpdateInput = CategoryCreateInput;
 export interface CategoryNavigationProduct { id:number; name:string; slug:string; }
 export interface CategoryNavigation { id:number; name:string; slug:string; imageUrl:string|null; children:CategoryNavigation[]; products:CategoryNavigationProduct[]; }

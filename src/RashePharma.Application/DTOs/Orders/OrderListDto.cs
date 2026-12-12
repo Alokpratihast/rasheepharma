@@ -12,5 +12,8 @@ public class OrderListDto
 
     public string Status { get; set; } = "Pending";
 
+    public int? EnquiryId { get; set; }
+    public DateTime? ApprovedAtUtc { get; set; }
+
     public DateTime CreatedAt { get; set; }
 }

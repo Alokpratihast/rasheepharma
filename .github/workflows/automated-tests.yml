@@ -5,10 +5,12 @@ on:
     branches:
       - development
       - main
+      - feature/b2b-order-approval-payment
   pull_request:
     branches:
       - development
       - main
+      - feature/b2b-order-approval-payment
   workflow_dispatch:
 
 permissions:

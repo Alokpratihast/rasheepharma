@@ -53,6 +53,24 @@ public async Task<ActionResult<List<OrderListDto>>> GetAllOrders()
 
 
 [Authorize(Roles = "Admin")]
+[HttpPost("admin/enquiries/{enquiryId:int}/approve")]
+public async Task<ActionResult<OrderDetailsDto>> ApproveEnquiry(int enquiryId)
+{
+    try
+    {
+        var order = await _orderService.ApproveEnquiryAsync(enquiryId);
+        if (order == null)
+            return NotFound(new { message = "Enquiry not found." });
+
+        return Ok(order);
+    }
+    catch (InvalidOperationException ex)
+    {
+        return BadRequest(new { message = ex.Message });
+    }
+}
+
+[Authorize(Roles = "Admin")]
 [HttpGet("admin/{id:int}")]
 public async Task<ActionResult<OrderDetailsDto>> GetAdminOrderById(int id)
 {
@@ -118,26 +136,13 @@ public async Task<ActionResult<OrderDetailsDto>> GetAdminOrderById(int id)
     // =========================================================
 
     [HttpPost]
-    public async Task<ActionResult<OrderDetailsDto>> Create(
-        CreateOrderDto dto)
+    [Obsolete("Orders are created only after an administrator approves a B2B enquiry.")]
+    public IActionResult Create()
     {
-        var userId = GetCurrentUserId();
-
-        if (userId == null)
-            return Unauthorized();
-
-        try
+        return Conflict(new
         {
-            var order = await _orderService.CreateAsync(
-                userId.Value,
-                dto);
-
-            return Ok(order);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+            message = "Direct checkout orders are disabled. Submit an enquiry; an order is created after admin approval."
+        });
     }
 
 
@@ -152,14 +157,19 @@ public async Task<ActionResult<OrderDetailsDto>> GetAdminOrderById(int id)
         int id,
         UpdateOrderStatusDto dto)
     {
-        var updated = await _orderService.UpdateStatusAsync(
-            id,
-            dto);
+        try
+        {
+            var updated = await _orderService.UpdateStatusAsync(id, dto);
 
-        if (!updated)
-            return NotFound();
+            if (!updated)
+                return NotFound();
 
-        return NoContent();
+            return NoContent();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
 
