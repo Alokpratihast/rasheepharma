@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   CalendarDays,
@@ -158,28 +158,33 @@ export function MyEnquiries() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-
-  const load = useCallback(async () => {
-    if (!isAuthenticated) {
-      return;
-    }
-
-    try {
-      const result = await customerEnquiryService.getMyEnquiries(page, PAGE_SIZE);
-      setLoadError(false);
-      setData(result);
-    } catch (error) {
-      console.error("Failed to load customer enquiries:", error);
-      setLoadError(true);
-      toast.error("Unable to load your enquiries. Please try again.");
-    } finally {
-      setLoading(false);
-    }
-  }, [isAuthenticated, page]);
+  const [reloadVersion, setReloadVersion] = useState(0);
 
   useEffect(() => {
-    if (!authLoading) void load();
-  }, [authLoading, load]);
+    if (authLoading || !isAuthenticated) return;
+
+    let active = true;
+    customerEnquiryService
+      .getMyEnquiries(page, PAGE_SIZE)
+      .then((result) => {
+        if (!active) return;
+        setLoadError(false);
+        setData(result);
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error("Failed to load customer enquiries:", error);
+        setLoadError(true);
+        toast.error("Unable to load your enquiries. Please try again.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authLoading, isAuthenticated, page, reloadVersion]);
 
   if (authLoading || (isAuthenticated && loading)) {
     return (
@@ -206,7 +211,16 @@ export function MyEnquiries() {
       <div className="rounded-2xl border border-[#e5e8e7] bg-white p-8 text-center">
         <h1 className="text-xl font-semibold text-[#1B2A4A]">Unable to load enquiries</h1>
         <p className="mt-2 text-sm text-gray-500">Check your connection and try again.</p>
-        <Button type="button" className="mt-5" onClick={() => void load()}>Retry</Button>
+        <Button
+          type="button"
+          className="mt-5"
+          onClick={() => {
+            setLoading(true);
+            setReloadVersion((current) => current + 1);
+          }}
+        >
+          Retry
+        </Button>
       </div>
     );
   }
@@ -245,7 +259,10 @@ export function MyEnquiries() {
               type="button"
               variant="outline"
               disabled={page <= 1}
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              onClick={() => {
+                setLoading(true);
+                setPage((current) => Math.max(1, current - 1));
+              }}
             >
               <ChevronLeft className="mr-1 size-4" /> Previous
             </Button>
@@ -254,7 +271,10 @@ export function MyEnquiries() {
               type="button"
               variant="outline"
               disabled={page >= totalPages}
-              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+              onClick={() => {
+                setLoading(true);
+                setPage((current) => Math.min(totalPages, current + 1));
+              }}
             >
               Next <ChevronRight className="ml-1 size-4" />
             </Button>
