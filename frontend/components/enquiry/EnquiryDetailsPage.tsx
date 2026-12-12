@@ -94,7 +94,7 @@ export function EnquiryDetailsPage() {
         <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold">{summary.enquiryStatus}</span>
       </div>
 
-      <div className="rounded-2xl border border-[#e5e8e7] bg-white p-5 sm:p-6">
+      <div className="rounded-2xl border border-[#e5e8e7] bg-white p-5 sm:p-6 print:hidden">
         <h2 className="text-lg font-semibold text-[#1B2A4A]">Enquiry Information</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div><p className="text-xs text-gray-500">Customer</p><p className="mt-1 text-sm">{enquiry.customerName}</p></div>
@@ -116,7 +116,7 @@ export function EnquiryDetailsPage() {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-[#e5e8e7] bg-white p-5 sm:p-6">
+      <div className="rounded-2xl border border-[#e5e8e7] bg-white p-5 sm:p-6 print:border-0 print:p-0 print:shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-[#1B2A4A]">Quotation</h2>
           {quotation && <Button type="button" variant="outline" className="print:hidden" onClick={() => window.print()}><Printer className="mr-2 size-4" />Print / Save PDF</Button>}
@@ -142,7 +142,7 @@ export function EnquiryDetailsPage() {
         )}
       </div>
 
-      <div className="rounded-2xl border border-[#e5e8e7] bg-white p-5 sm:p-6">
+      <div className="rounded-2xl border border-[#e5e8e7] bg-white p-5 sm:p-6 print:hidden">
         <h2 className="text-lg font-semibold text-[#1B2A4A]">Order & Payment</h2>
         {summary.order ? (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
