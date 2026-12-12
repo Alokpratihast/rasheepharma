@@ -14,6 +14,15 @@ public sealed class CustomerEnquiryReadRepository : ICustomerEnquiryReadReposito
         _context = context;
     }
 
+    public Task<CustomerEnquiryListItemDto?> GetByIdAsync(
+        int userId,
+        int enquiryId,
+        CancellationToken cancellationToken = default)
+    {
+        return BuildQuery(userId)
+            .FirstOrDefaultAsync(item => item.Id == enquiryId, cancellationToken);
+    }
+
     public async Task<CustomerEnquiryPageDto> GetPageAsync(
         int userId,
         int page,
@@ -26,11 +35,27 @@ public sealed class CustomerEnquiryReadRepository : ICustomerEnquiryReadReposito
 
         var totalCount = await enquiries.CountAsync(cancellationToken);
 
-        var items = await enquiries
-            .OrderByDescending(enquiry => enquiry.CreatedAt)
-            .ThenByDescending(enquiry => enquiry.Id)
+        var items = await BuildQuery(userId)
+            .OrderByDescending(item => item.CreatedAt)
+            .ThenByDescending(item => item.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return new CustomerEnquiryPageDto
+        {
+            Items = items,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
+    }
+
+    private IQueryable<CustomerEnquiryListItemDto> BuildQuery(int userId)
+    {
+        return _context.Enquiries
+            .AsNoTracking()
+            .Where(enquiry => enquiry.UserId == userId)
             .Select(enquiry => new CustomerEnquiryListItemDto
             {
                 Id = enquiry.Id,
@@ -73,15 +98,6 @@ public sealed class CustomerEnquiryReadRepository : ICustomerEnquiryReadReposito
                                     .FirstOrDefault() ?? "Unpaid"
                     })
                     .FirstOrDefault()
-            })
-            .ToListAsync(cancellationToken);
-
-        return new CustomerEnquiryPageDto
-        {
-            Items = items,
-            Page = page,
-            PageSize = pageSize,
-            TotalCount = totalCount
-        };
+            });
     }
 }
