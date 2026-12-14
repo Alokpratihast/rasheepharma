@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using RashePharma.Application.DTOs.Orders;
 using RashePharma.Application.Interfaces;
 using RashePharma.Application.Interfaces.Repositories;
@@ -12,6 +13,9 @@ public class OrderService : IOrderService
     private readonly ICartRepository _cartRepository;
     private readonly IAddressRepository _addressRepository;
     private readonly IProductVariantRepository _variantRepository;
+    private readonly IEnquiryRepository _enquiryRepository;
+    private readonly IQuotationRepository _quotationRepository;
+    private readonly IPaymentRepository _paymentRepository;
     private readonly IUnitOfWork _unitOfWork;
 
     public OrderService(
@@ -19,12 +23,18 @@ public class OrderService : IOrderService
         ICartRepository cartRepository,
         IAddressRepository addressRepository,
         IProductVariantRepository variantRepository,
+        IEnquiryRepository enquiryRepository,
+        IQuotationRepository quotationRepository,
+        IPaymentRepository paymentRepository,
         IUnitOfWork unitOfWork)
     {
         _orderRepository = orderRepository;
         _cartRepository = cartRepository;
         _addressRepository = addressRepository;
         _variantRepository = variantRepository;
+        _enquiryRepository = enquiryRepository;
+        _quotationRepository = quotationRepository;
+        _paymentRepository = paymentRepository;
         _unitOfWork = unitOfWork;
     }
 
@@ -39,6 +49,8 @@ public class OrderService : IOrderService
             TotalAmount = o.TotalAmount,
             Currency = o.Currency,
             Status = o.Status,
+            EnquiryId = o.EnquiryId,
+            ApprovedAtUtc = o.ApprovedAtUtc,
             CreatedAt = o.CreatedAt
         }).ToList();
     }
@@ -54,6 +66,8 @@ public class OrderService : IOrderService
             TotalAmount = o.TotalAmount,
             Currency = o.Currency,
             Status = o.Status,
+            EnquiryId = o.EnquiryId,
+            ApprovedAtUtc = o.ApprovedAtUtc,
             CreatedAt = o.CreatedAt
         }).ToList();
     }
@@ -72,6 +86,8 @@ public class OrderService : IOrderService
             TotalAmount = order.TotalAmount,
             Currency = order.Currency,
             Status = order.Status,
+            EnquiryId = order.EnquiryId,
+            ApprovedAtUtc = order.ApprovedAtUtc,
 
             CustomerId = order.User.Id,
             CustomerName = $"{order.User.FirstName} {order.User.LastName}".Trim(),
@@ -281,16 +297,202 @@ public class OrderService : IOrderService
         }
     }
 
+    public async Task<OrderDetailsDto?> ApproveEnquiryAsync(int enquiryId)
+    {
+        var existingOrder = await _orderRepository.GetByEnquiryIdAsync(enquiryId);
+        if (existingOrder != null)
+            return MapToDetailsDto(existingOrder);
+
+        var enquiry = await _enquiryRepository.GetByIdAsync(enquiryId)
+            ?? throw new InvalidOperationException("Enquiry not found.");
+
+        if (!enquiry.UserId.HasValue)
+            throw new InvalidOperationException("Only enquiries submitted by registered customers can be converted to orders.");
+
+        if (!string.Equals(enquiry.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Approve the enquiry before creating the final order.");
+
+        if (string.IsNullOrWhiteSpace(enquiry.ShippingAddressLine1) ||
+            string.IsNullOrWhiteSpace(enquiry.ShippingCity) ||
+            string.IsNullOrWhiteSpace(enquiry.ShippingPostalCode) ||
+            string.IsNullOrWhiteSpace(enquiry.ShippingCountry))
+            throw new InvalidOperationException("The enquiry does not contain a complete delivery address.");
+
+        var quotations = await _quotationRepository.GetByEnquiryIdAsync(enquiryId);
+        var quotation = quotations.SingleOrDefault()
+            ?? throw new InvalidOperationException("Create a quotation before approving this enquiry.");
+
+        if (!string.Equals(quotation.Status, "Sent", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Only a sent quotation can be approved.");
+
+        if (quotation.ValidUntil <= DateTime.UtcNow)
+            throw new InvalidOperationException("The quotation has expired.");
+
+        if (!string.Equals(quotation.Currency, "USD", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Stripe checkout currently supports USD only. Set the quotation currency to USD before approval.");
+
+        if (quotation.Items == null || quotation.Items.Count == 0)
+            throw new InvalidOperationException("The quotation has no items.");
+
+        var total = quotation.Items.Sum(item => item.UnitPrice * item.Quantity);
+        if (total != quotation.TotalAmount)
+            throw new InvalidOperationException("Quotation total does not match its item totals.");
+
+        if (total < 200m)
+            throw new InvalidOperationException("Minimum order value is $200 USD.");
+
+        foreach (var item in quotation.Items)
+        {
+            var variant = await _variantRepository.GetByIdAsync(item.ProductVariantId);
+            if (variant == null || !variant.IsActive || variant.Product == null || !variant.Product.IsActive)
+                throw new InvalidOperationException($"Product variant {item.ProductVariantId} is no longer available.");
+            if (variant.StockQuantity < item.Quantity)
+                throw new InvalidOperationException($"Insufficient stock for {variant.Product.Name}.");
+        }
+
+        await using var transaction = await _unitOfWork.BeginTransactionAsync();
+        try
+        {
+            var now = DateTime.UtcNow;
+            var order = new Order
+            {
+                UserId = enquiry.UserId.Value,
+                EnquiryId = enquiry.Id,
+                ApprovedAtUtc = now,
+                OrderNumber = GenerateOrderNumber(),
+                Currency = quotation.Currency,
+                TotalAmount = total,
+                Status = "Approved",
+                ShippingAddressLine1 = enquiry.ShippingAddressLine1,
+                ShippingAddressLine2 = enquiry.ShippingAddressLine2,
+                ShippingCity = enquiry.ShippingCity,
+                ShippingState = enquiry.ShippingState,
+                ShippingPostalCode = enquiry.ShippingPostalCode,
+                ShippingCountry = enquiry.ShippingCountry
+            };
+
+            foreach (var item in quotation.Items)
+            {
+                var variant = await _variantRepository.GetByIdAsync(item.ProductVariantId)
+                    ?? throw new InvalidOperationException($"Product variant {item.ProductVariantId} not found.");
+                order.Items.Add(new OrderItem
+                {
+                    ProductVariantId = variant.Id,
+                    ProductName = variant.Product.Name,
+                    Strength = variant.Strength,
+                    PackSize = variant.PackSize,
+                    Quantity = item.Quantity,
+                    UnitPrice = item.UnitPrice
+                });
+            }
+
+            await _orderRepository.AddAsync(order);
+            await _unitOfWork.SaveChangesAsync();
+
+            await _orderRepository.AddStatusHistoryAsync(new OrderStatusHistory
+            {
+                OrderId = order.Id,
+                Status = "Approved",
+                Comment = $"Final order approved from enquiry {enquiry.EnquiryNumber} and quotation {quotation.QuoteNumber}."
+            });
+
+            enquiry.Status = "Approved";
+            enquiry.UpdatedAt = now;
+            quotation.Status = "Accepted";
+            quotation.UpdatedAt = now;
+            await _enquiryRepository.UpdateAsync(enquiry);
+            await _quotationRepository.UpdateAsync(quotation);
+            await _unitOfWork.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            return await GetAdminOrderByIdAsync(order.Id);
+        }
+        catch (DbUpdateException)
+        {
+            await transaction.RollbackAsync();
+
+            // The unique filtered index on Orders.EnquiryId is the final
+            // concurrency guard. If another request won the approval race,
+            // return that committed order instead of surfacing a 500.
+            var concurrentlyCreatedOrder =
+                await _orderRepository.GetByEnquiryIdAsync(enquiryId);
+
+            if (concurrentlyCreatedOrder != null)
+                return MapToDetailsDto(concurrentlyCreatedOrder);
+
+            throw;
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
+    }
+
     public async Task<bool> UpdateStatusAsync(
         int id,
         UpdateOrderStatusDto dto)
     {
+        ArgumentNullException.ThrowIfNull(dto);
+
         var order = await _orderRepository.GetByIdAsync(id);
 
         if (order == null)
             return false;
 
-        order.Status = dto.Status;
+        var requestedStatus = dto.Status?.Trim();
+        if (string.IsNullOrWhiteSpace(requestedStatus))
+            throw new InvalidOperationException("Order status is required.");
+
+        // Payment completion is a financial state and can only be set by the
+        // verified Stripe webhook, never by an administrator status edit.
+        if (string.Equals(requestedStatus, "Paid", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Paid status can only be set by the verified payment webhook.");
+
+        var allowedStatuses = new[]
+        {
+            "Pending", "Approved", "Processing", "Shipped", "Delivered", "Completed", "Cancelled"
+        };
+        var canonicalStatus = allowedStatuses.FirstOrDefault(
+            status => string.Equals(status, requestedStatus, StringComparison.OrdinalIgnoreCase));
+
+        if (canonicalStatus == null)
+            throw new InvalidOperationException($"Invalid order status '{requestedStatus}'.");
+
+        var allowedTransitions = order.Status.ToLowerInvariant() switch
+        {
+            // Legacy B2B orders were created as Pending with ApprovedAtUtc.
+            // Allow those already-approved records to be normalized to Approved.
+            "pending" => order.EnquiryId.HasValue && order.ApprovedAtUtc.HasValue
+                ? new[] { "Approved", "Cancelled" }
+                : new[] { "Cancelled" },
+            "approved" => new[] { "Cancelled" },
+            "paid" => new[] { "Processing" },
+            "processing" => new[] { "Shipped" },
+            "shipped" => new[] { "Delivered" },
+            "delivered" => new[] { "Completed" },
+            _ => Array.Empty<string>()
+        };
+
+        if (string.Equals(canonicalStatus, "Cancelled", StringComparison.OrdinalIgnoreCase) &&
+            (string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(order.Status, "Approved", StringComparison.OrdinalIgnoreCase)))
+        {
+            var activePayment =
+                await _paymentRepository.GetActiveCheckoutByOrderIdAsync(order.Id);
+
+            if (activePayment != null)
+            {
+                throw new InvalidOperationException(
+                    "This order cannot be cancelled while a payment attempt is active.");
+            }
+        }
+
+        if (!allowedTransitions.Contains(canonicalStatus, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Order status cannot transition from '{order.Status}' to '{canonicalStatus}'.");
+
+        order.Status = canonicalStatus;
         order.UpdatedAt = DateTime.UtcNow;
 
         await _orderRepository.UpdateAsync(order);
@@ -298,7 +500,7 @@ public class OrderService : IOrderService
         var history = new OrderStatusHistory
         {
             OrderId = order.Id,
-            Status = dto.Status,
+            Status = canonicalStatus,
             Comment = dto.Comment
         };
 
@@ -311,7 +513,12 @@ public class OrderService : IOrderService
 
     private static string GenerateOrderNumber()
     {
-        return $"ORD-{DateTime.UtcNow:yyyyMMddHHmmssfff}";
+        // Timestamp supports operations lookup; random suffix prevents
+        // collisions when approvals happen in the same millisecond.
+        // 64 bits of random entropy plus the unique database index
+        // provide strong collision protection under concurrent approvals.
+        var suffix = Guid.NewGuid().ToString("N")[..16].ToUpperInvariant();
+        return $"ORD-{DateTime.UtcNow:yyyyMMddHHmmssfff}-{suffix}";
     }
 
     private static OrderDetailsDto MapToDetailsDto(Order order)
@@ -323,6 +530,8 @@ public class OrderService : IOrderService
             TotalAmount = order.TotalAmount,
             Currency = order.Currency,
             Status = order.Status,
+            EnquiryId = order.EnquiryId,
+            ApprovedAtUtc = order.ApprovedAtUtc,
 
             ShippingAddressLine1 = order.ShippingAddressLine1,
             ShippingAddressLine2 = order.ShippingAddressLine2,

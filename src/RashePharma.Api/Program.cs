@@ -549,6 +549,8 @@ builder.Services.AddScoped<
     IEnquiryRepository,
     EnquiryRepository>();
 
+builder.Services.AddScoped<ICustomerEnquiryReadRepository, CustomerEnquiryReadRepository>();
+
 builder.Services.AddScoped<
     IQuotationRepository,
     QuotationRepository>();
@@ -685,6 +687,8 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<
     IEnquiryService,
     EnquiryService>();
+
+builder.Services.AddScoped<ICustomerEnquiryService, CustomerEnquiryService>();
 
 builder.Services.AddScoped<
     IQuotationService,

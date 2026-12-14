@@ -12,6 +12,9 @@ public class OrderDetailsDto
 
     public string Status { get; set; } = "Pending";
 
+    public int? EnquiryId { get; set; }
+    public DateTime? ApprovedAtUtc { get; set; }
+
     // Customer Details
     public int CustomerId { get; set; }
 

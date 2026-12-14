@@ -56,6 +56,21 @@ public sealed class QuotationServiceEditTests
 }
 
     [Fact]
+    public async Task CreateAsync_WhenEnquiryIsNotApproved_RejectsBeforeCreatingQuotation()
+    {
+        var enquiry = EnquiryFixture();
+        enquiry.Status = "Pending";
+        _enquiries.Setup(x => x.GetByIdAsync(enquiry.Id)).ReturnsAsync(enquiry);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _service.CreateAsync(CreateDto(), 7));
+
+        Assert.Contains("Approve the enquiry", exception.Message);
+        _quotations.Verify(x => x.AddAsync(It.IsAny<Quotation>()), Times.Never);
+        _email.Verify(x => x.ProcessPendingNotificationsAsync(It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
     public async Task CreateAsync_WhenQuotationAlreadyExists_RejectsDuplicateAndDoesNotSend()
     {
         var enquiry = EnquiryFixture();
@@ -93,6 +108,28 @@ public sealed class QuotationServiceEditTests
         Assert.Equal(22m, Assert.Single(quotation.Items).UnitPrice);
         _enquiries.Verify(x => x.GetByIdAsync(quotation.EnquiryId), Times.Once);
         _email.Verify(x => x.ProcessPendingNotificationsAsync(It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_AllowsAdminToAdjustRequestedQuantity()
+    {
+        var enquiry = EnquiryFixture();
+        var quotation = QuotationFixture(enquiry);
+        _quotations.Setup(x => x.GetByIdAsync(quotation.Id)).ReturnsAsync(quotation);
+        _enquiries.Setup(x => x.GetByIdAsync(quotation.EnquiryId)).ReturnsAsync(enquiry);
+        _variants.Setup(x => x.GetByIdAsync(31)).ReturnsAsync(VariantFixture());
+
+        var dto = UpdateDto(12.50m);
+        dto.Items.Single().Quantity = 5;
+
+        var result = await _service.UpdateAsync(quotation.Id, dto);
+
+        Assert.NotNull(result);
+        var item = Assert.Single(quotation.Items);
+        Assert.Equal(5, item.Quantity);
+        Assert.Equal(12.50m, item.UnitPrice);
+        Assert.Equal(62.50m, item.TotalPrice);
+        Assert.Equal(62.50m, quotation.TotalAmount);
     }
 
     [Fact]
@@ -161,6 +198,7 @@ public sealed class QuotationServiceEditTests
     {
         Id = 15,
         Email = "customer@example.test",
+        Status = "Approved",
         UserId = 7,
         Items = new List<EnquiryItem>
         {

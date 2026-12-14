@@ -551,6 +551,24 @@ namespace RashePharma.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("ShippingAddressLine1")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ShippingAddressLine2")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ShippingCity")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ShippingCountry")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ShippingPostalCode")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ShippingState")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("EnquiryNumber")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
@@ -706,8 +724,14 @@ namespace RashePharma.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<int?>("EnquiryId")
+                        .HasColumnType("int");
 
                     b.Property<string>("Currency")
                         .IsRequired()
@@ -754,6 +778,10 @@ namespace RashePharma.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("EnquiryId")
+                        .IsUnique()
+                        .HasFilter("[EnquiryId] IS NOT NULL");
 
                     b.HasIndex("OrderNumber")
                         .IsUnique();
@@ -1633,11 +1661,18 @@ namespace RashePharma.Infrastructure.Migrations
 
             modelBuilder.Entity("RashePharma.Domain.Entities.Order", b =>
                 {
+                    b.HasOne("RashePharma.Domain.Entities.Enquiry", "Enquiry")
+                        .WithMany()
+                        .HasForeignKey("EnquiryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("RashePharma.Domain.Entities.User", "User")
                         .WithMany("Orders")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Enquiry");
 
                     b.Navigation("User");
                 });

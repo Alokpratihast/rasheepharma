@@ -18,8 +18,6 @@ export function CheckoutSummary({
   isPlacingOrder,
   disabled = false,
 }: CheckoutSummaryProps) {
-  const minimumOrderValue = 200;
-  const isBelowMinimum = cart.totalAmount < minimumOrderValue;
 
   const formatUsd = (amount: number) =>
     new Intl.NumberFormat("en-US", {
@@ -42,7 +40,7 @@ export function CheckoutSummary({
           </h2>
 
           <p className="mt-1 text-sm text-[#777]">
-            Review your items before placing the order.
+            Review your requested items before submitting an enquiry.
           </p>
         </div>
       </div>
@@ -107,7 +105,7 @@ export function CheckoutSummary({
 
         <div className="mt-4 flex items-center justify-between border-t border-[#e5e8e7] pt-4">
           <span className="font-semibold text-[#1B2A4A]">
-            Total Amount
+            Estimated Cart Value
           </span>
 
           <span className="text-xl font-bold text-[#F5821F]">
@@ -116,46 +114,29 @@ export function CheckoutSummary({
         </div>
       </div>
 
-      {isBelowMinimum && (
-        <div className="mt-4 rounded-xl border border-[#f3d6b8] bg-[#fff8f1] p-3">
-          <p className="text-sm font-semibold text-[#9a4f0b]">
-            Minimum order value is $200.00 USD
-          </p>
-
-          <p className="mt-1 text-xs leading-5 text-[#777]">
-            Please add{" "}
-            <span className="font-semibold text-[#9a4f0b]">
-              {formatUsd(minimumOrderValue - cart.totalAmount)}
-            </span>{" "}
-            more to continue.
-          </p>
-        </div>
-      )}
-
       <Button
         type="button"
         size="lg"
         onClick={onPlaceOrder}
         disabled={
           disabled ||
-          isPlacingOrder ||
-          isBelowMinimum
+          isPlacingOrder
         }
         className="mt-6 h-12 w-full rounded-lg bg-[#F5821F] text-white hover:bg-[#df7115]"
       >
         {isPlacingOrder ? (
           <>
             <Loader2 className="mr-2 size-5 animate-spin" />
-            Redirecting to Payment...
+            Submitting Enquiry...
           </>
         ) : (
-          "Proceed to Payment"
+          "Submit Enquiry"
         )}
       </Button>
 
+      <p className="mt-2 text-center text-xs text-[#888]">Indicative value only. Final quantity and pricing will be confirmed by our team.</p>
       <p className="mt-3 text-center text-xs text-[#888]">
-        By proceeding to payment, you confirm that the selected
-        delivery address is correct.
+        By submitting, you confirm that the selected delivery address is correct. No payment is collected at this stage.
       </p>
     </section>
   );

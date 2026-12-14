@@ -15,6 +15,12 @@ export const orderService = {
     });
   },
 
+  async approveEnquiry(enquiryId: number): Promise<Order> {
+    return apiClient<Order>(`${ORDER_ENDPOINT}/admin/enquiries/${enquiryId}/approve`, {
+      method: "POST",
+    });
+  },
+
   async getMyOrders(): Promise<Order[]> {
     return apiClient<Order[]>(`${ORDER_ENDPOINT}/my-orders`, {
       method: "GET",

@@ -46,6 +46,18 @@ export const enquiryService = {
     );
   },
 
+  async updateStatus(
+    id: number,
+    status: "Approved" | "Rejected" | "Contacted" | "Closed",
+    token: string,
+  ): Promise<void> {
+    await apiClient<void>(`${ENQUIRY_ENDPOINT}/${id}/status`, {
+      method: "PATCH",
+      token,
+      body: JSON.stringify({ status }),
+    });
+  },
+
   async getByNumber(
     enquiryNumber: string,
     token: string,

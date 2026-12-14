@@ -6,6 +6,11 @@ public class Order
 
     public int UserId { get; set; }
 
+    // Set only for orders generated from an approved B2B enquiry.
+    public int? EnquiryId { get; set; }
+    public DateTime? ApprovedAtUtc { get; set; }
+    public Enquiry? Enquiry { get; set; }
+
     public string OrderNumber { get; set; } = string.Empty;
 
     public decimal TotalAmount { get; set; }

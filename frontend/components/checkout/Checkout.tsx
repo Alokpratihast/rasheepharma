@@ -9,8 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/providers/AuthProvider";
 
 import { cartService } from "@/services/cart.service";
-import { orderService } from "@/services/order.service";
-import { paymentService } from "@/services/paymentService";
+import { enquiryService } from "@/services/enquiry.service";
 
 import { CheckoutAddress } from "./CheckoutAddress";
 import { CheckoutSummary } from "./CheckoutSummary";
@@ -20,7 +19,7 @@ import type { Cart } from "@/types/cart";
 export function Checkout() {
   const router = useRouter();
 
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
 
   const [cart, setCart] = useState<Cart | null>(null);
   const [selectedAddressId, setSelectedAddressId] =
@@ -72,14 +71,7 @@ export function Checkout() {
   }, [authLoading, isAuthenticated, router]);
 
   /**
-   * Create order and start Stripe Checkout.
-   *
-   * Backend remains the source of truth for:
-   * - Product prices
-   * - Stock
-   * - Order total
-   * - Minimum order value
-   * - Currency
+   * Submit a B2B enquiry. Admin approval and final pricing happen later.
    */
   const handlePlaceOrder = async () => {
     if (!selectedAddressId) {
@@ -92,41 +84,30 @@ export function Checkout() {
       return;
     }
 
-    /**
-     * Frontend UX validation.
-     * Backend also validates the $200 minimum.
-     */
-    if (cart.totalAmount < 200) {
-      toast.error("Minimum order value is $200 USD.");
-      return;
-    }
-
     try {
       setIsPlacingOrder(true);
 
-      /**
-       * Create the order using the selected address.
-       * Final price, stock and total are calculated by the backend.
-       */
-      const order = await orderService.createOrder({
+      await enquiryService.create({
         addressId: selectedAddressId,
+        customerName: [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim(),
+        email: user?.email ?? "",
+        phoneNumber: user?.phoneNumber ?? null,
+        country: user?.country ?? "India",
+        businessType: "B2B",
+        message: "Submitted from checkout.",
+        items: cart.items.map((item) => ({
+          productVariantId: item.productVariantId,
+          quantity: item.quantity,
+        })),
       });
 
-      /**
-       * Create Stripe Checkout Session for the newly created order.
-       */
-      const response =
-        await paymentService.createCheckoutSession(order.id);
-
-      /**
-       * Redirect customer to Stripe Checkout.
-       */
-      window.location.assign(response.checkoutUrl);
+      toast.success("Enquiry submitted. Our team will review your request and share the final quotation.");
+      router.push("/orders");
     } catch (error) {
-      console.error("Failed to start payment:", error);
+      console.error("Failed to submit enquiry:", error);
 
       toast.error(
-        "Unable to start payment. Please try again."
+        "Unable to submit your enquiry. Please try again."
       );
     } finally {
       setIsPlacingOrder(false);
@@ -223,9 +204,7 @@ export function Checkout() {
               </p>
 
               <p className="mt-1 text-xs leading-5 text-[#777]">
-                Your order will be created using the selected
-                delivery address. Final pricing and stock are
-                validated by the server when the order is placed.
+                Your request will be sent to our team with the selected delivery address. Final quantity and pricing will be confirmed after review.
               </p>
             </div>
           </div>

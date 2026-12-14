@@ -6,6 +6,8 @@ import { Eye, Loader2, PackageSearch } from "lucide-react";
 import { toast } from "sonner";
 
 import { orderService } from "@/services/order.service";
+import { enquiryService } from "@/services/enquiry.service";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { Pagination } from "@/components/admin/Pagination";
 
 interface AdminOrder {
@@ -15,9 +17,11 @@ interface AdminOrder {
   currency: string;
   status: string;
   createdAt: string;
+  recordType: "order" | "enquiry";
 }
 
 export function AdminOrders() {
+  const { token } = useAuth();
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -26,8 +30,23 @@ export function AdminOrders() {
   useEffect(() => {
     const loadOrders = async () => {
       try {
-        const data = await orderService.getAllOrders();
-        setOrders(data);
+        const [data, enquiries] = await Promise.all([
+          orderService.getAllOrders(),
+          token ? enquiryService.getAll(token) : Promise.resolve([]),
+        ]);
+        const orderRows: AdminOrder[] = data.map((order) => ({ ...order, recordType: "order" as const }));
+        const enquiryRows: AdminOrder[] = enquiries
+          .filter((enquiry) => enquiry.status.toLowerCase() !== "approved" && enquiry.status.toLowerCase() !== "rejected" && enquiry.status.toLowerCase() !== "closed")
+          .map((enquiry) => ({
+            id: enquiry.id,
+            orderNumber: enquiry.enquiryNumber,
+            totalAmount: 0,
+            currency: "",
+            status: "Pending Approval",
+            createdAt: enquiry.createdAt,
+            recordType: "enquiry" as const,
+          }));
+        setOrders([...enquiryRows, ...orderRows].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
       } catch (error) {
         console.error("Failed to load orders:", error);
         toast.error("Failed to load orders");
@@ -37,7 +56,7 @@ export function AdminOrders() {
     };
 
     loadOrders();
-  }, []);
+  }, [token]);
 
   const pageCount = Math.max(1, Math.ceil(orders.length / pageSize));
   const safePage = Math.min(page, pageCount);
@@ -139,7 +158,7 @@ export function AdminOrders() {
               <tbody>
                 {visibleOrders.map((order) => (
                   <tr
-                    key={order.id}
+                    key={`${order.recordType}-${order.id}`}
                     className="border-b border-gray-100 last:border-0 hover:bg-gray-50"
                   >
                     <td className="px-5 py-4">
@@ -148,7 +167,7 @@ export function AdminOrders() {
                       </p>
 
                       <p className="mt-1 text-xs text-gray-500">
-                        ID: {order.id}
+                        {order.recordType === "enquiry" ? "Enquiry request" : `Order ID: ${order.id}`}
                       </p>
                     </td>
 
@@ -161,8 +180,7 @@ export function AdminOrders() {
                     </td>
 
                     <td className="px-5 py-4 text-sm font-medium text-gray-900">
-                      {order.currency}{" "}
-                      {order.totalAmount.toLocaleString("en-IN")}
+                      {order.recordType === "enquiry" ? "Awaiting admin quotation" : `${order.currency} ${order.totalAmount.toLocaleString("en-IN")}`}
                     </td>
 
                     <td className="px-5 py-4">
@@ -177,11 +195,11 @@ export function AdminOrders() {
 
                     <td className="px-5 py-4 text-right">
                       <Link
-                        href={`/admin/orders/${order.id}`}
+                        href={order.recordType === "enquiry" ? "/admin/enquiries" : `/admin/orders/${order.id}`}
                         className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-100"
                       >
                         <Eye className="h-4 w-4" />
-                        View
+                        {order.recordType === "enquiry" ? "Review" : "View"}
                       </Link>
                     </td>
                   </tr>

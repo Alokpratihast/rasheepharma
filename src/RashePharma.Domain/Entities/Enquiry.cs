@@ -22,6 +22,14 @@ public class Enquiry
 
     public string Status { get; set; } = "Pending";
 
+    // Delivery address captured at enquiry submission (immutable snapshot).
+    public string? ShippingAddressLine1 { get; set; }
+    public string? ShippingAddressLine2 { get; set; }
+    public string? ShippingCity { get; set; }
+    public string? ShippingState { get; set; }
+    public string? ShippingPostalCode { get; set; }
+    public string? ShippingCountry { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public DateTime? UpdatedAt { get; set; }

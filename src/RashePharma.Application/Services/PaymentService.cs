@@ -61,12 +61,27 @@ public class PaymentService : IPaymentService
             "You are not authorized to pay for this order.");
     }
     // =========================================================
-    // 3. Order must still be pending
+    // 3. Only admin-approved B2B orders (or legacy direct orders)
+    //    can enter checkout.
     // =========================================================
-    if (order.Status != "Pending")
+    var isApprovedB2bOrder = order.EnquiryId.HasValue &&
+        (string.Equals(order.Status, "Approved", StringComparison.OrdinalIgnoreCase) ||
+         (string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase) &&
+          order.ApprovedAtUtc.HasValue));
+    var isPayableOrder = order.EnquiryId.HasValue
+        ? isApprovedB2bOrder
+        : string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase);
+    if (!isPayableOrder)
     {
         throw new InvalidOperationException(
-            "Only pending orders can be paid.");
+            order.EnquiryId.HasValue
+                ? "Only admin-approved B2B orders can be paid."
+                : "Only pending orders can be paid.");
+    }
+    if (order.EnquiryId.HasValue && !order.ApprovedAtUtc.HasValue)
+    {
+        throw new InvalidOperationException(
+            "This B2B order has no final admin approval timestamp.");
     }
     // =========================================================
     // 4. Only USD payments are supported
@@ -339,8 +354,8 @@ public class PaymentService : IPaymentService
         string stripeSignature)
     {
         var webhookSecret =
-            Environment.GetEnvironmentVariable(
-                "Stripe__WebhookSecret");
+            _configuration["Stripe:WebhookSecret"] ??
+            Environment.GetEnvironmentVariable("Stripe__WebhookSecret");
         if (string.IsNullOrWhiteSpace(webhookSecret))
         {
             throw new InvalidOperationException(
@@ -382,7 +397,8 @@ public class PaymentService : IPaymentService
          * Customer opened Checkout but did not complete payment.
          *
          * Payment -> Cancelled
-         * Order   -> remains Pending
+         * Order   -> remains at its unpaid approval status
+         *             (Approved for B2B, Pending for legacy orders)
          * Cart    -> remains untouched
          */
         if (stripeEvent.Type == "checkout.session.expired")
@@ -454,7 +470,8 @@ public class PaymentService : IPaymentService
          * Stripe reports that an asynchronous payment failed.
          *
          * Payment -> Failed
-         * Order   -> remains Pending
+         * Order   -> remains at its unpaid approval status
+         *             (Approved for B2B, Pending for legacy orders)
          * Cart    -> remains untouched
          */
         if (stripeEvent.Type == "checkout.session.async_payment_failed")
@@ -648,7 +665,10 @@ public class PaymentService : IPaymentService
             throw new InvalidOperationException(
                 "Payment currency must be USD.");
         }
-        if (completedPayment.Status == "Completed")
+        if (string.Equals(
+                completedPayment.Status,
+                "Completed",
+                StringComparison.OrdinalIgnoreCase))
         {
             var alreadyCompletedEvent =
                 new StripeWebhookEvent
@@ -662,6 +682,14 @@ public class PaymentService : IPaymentService
                 .AddAsync(alreadyCompletedEvent);
             await _unitOfWork.SaveChangesAsync();
             return;
+        }
+        if (!string.Equals(
+                completedPayment.Status,
+                "Pending",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Only a pending payment attempt can be completed by Stripe.");
         }
         var order =
             await _orderRepository
@@ -692,10 +720,34 @@ public class PaymentService : IPaymentService
             throw new InvalidOperationException(
                 "Order currency must be USD.");
         }
+        var isApprovedB2bOrder = order.EnquiryId.HasValue &&
+            (string.Equals(order.Status, "Approved", StringComparison.OrdinalIgnoreCase) ||
+             (string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase) &&
+              order.ApprovedAtUtc.HasValue));
+        var isUnpaidOrder = order.EnquiryId.HasValue
+            ? isApprovedB2bOrder
+            : string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase);
+        if (!isUnpaidOrder)
+        {
+            throw new InvalidOperationException(
+                order.EnquiryId.HasValue
+                    ? "Only an unpaid admin-approved B2B order can be completed by this payment session."
+                    : "Only an unpaid pending order can be completed by this payment session.");
+        }
         if (order.TotalAmount < 200m)
         {
             throw new InvalidOperationException(
                 "Order does not meet the minimum payment amount.");
+        }
+        if (order.EnquiryId.HasValue && !order.ApprovedAtUtc.HasValue)
+        {
+            throw new InvalidOperationException(
+                "A B2B order must have an administrator approval timestamp before payment can be completed.");
+        }
+        if (completedPayment.Amount != order.TotalAmount)
+        {
+            throw new InvalidOperationException(
+                "Stored payment amount does not match the approved order total.");
         }
         if (!completedSession.AmountTotal.HasValue)
         {

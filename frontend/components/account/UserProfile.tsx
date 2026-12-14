@@ -7,6 +7,7 @@ import {
   LogOut,
   ChevronDown,
   ShoppingBag,
+  ClipboardList,
 } from "lucide-react";
 
 import { useAuth } from "@/components/providers/AuthProvider";
@@ -122,6 +123,16 @@ export function UserProfile() {
             >
               <ShoppingBag className="size-4 text-[#3E8F96]" />
               My Orders
+            </Link>
+
+            {/* My Enquiries */}
+            <Link
+              href="/enquiries"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-[#1B2A4A] transition-colors hover:bg-[#F5F8F7]"
+            >
+              <ClipboardList className="size-4 text-[#3E8F96]" />
+              My Enquiries
             </Link>
 
             {/* Logout */}

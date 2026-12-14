@@ -62,6 +62,16 @@ public class OrderRepository : IOrderRepository
 
 
 // Admin - get order details
+    public async Task<Order?> GetByEnquiryIdAsync(int enquiryId)
+    {
+        return await _context.Orders
+            .Include(o => o.Items)
+                .ThenInclude(i => i.ProductVariant)
+                    .ThenInclude(v => v.Product)
+            .Include(o => o.StatusHistory)
+            .FirstOrDefaultAsync(o => o.EnquiryId == enquiryId);
+    }
+
     public async Task<Order?> GetByOrderNumberAsync(string orderNumber)
     {
         return await _context.Orders

@@ -22,9 +22,22 @@ export function CategoryList() {
   };
 
   useEffect(() => {
-    reload()
-      .catch(() => setError("Could not load categories."))
-      .finally(() => setLoading(false));
+    let isActive = true;
+
+    categoryService.getAll()
+      .then((categories) => {
+        if (isActive) setItems(categories);
+      })
+      .catch(() => {
+        if (isActive) setError("Could not load categories.");
+      })
+      .finally(() => {
+        if (isActive) setLoading(false);
+      });
+
+    return () => {
+      isActive = false;
+    };
   }, []);
 
   const filtered = useMemo(

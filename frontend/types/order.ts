@@ -22,6 +22,8 @@ export interface Order {
   totalAmount: number;
   currency: string;
   status: string;
+  enquiryId?: number | null;
+  approvedAtUtc?: string | null;
 
   customerId: number;
   customerName: string;

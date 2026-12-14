@@ -7,6 +7,7 @@ import {
   Phone,
   MapPin,
   ShoppingBag,
+  ClipboardList,
   MapPinned,
   LogOut,
 } from "lucide-react";
@@ -223,6 +224,26 @@ export function UserProfilePage() {
 
               <p className="mt-0.5 text-xs text-gray-500">
                 View your orders and order history
+              </p>
+            </div>
+          </Link>
+
+          {/* My Enquiries */}
+          <Link
+            href="/enquiries"
+            className="flex items-center gap-3 rounded-xl border border-gray-200 px-4 py-4 transition-colors hover:border-[#3E8F96] hover:bg-[#F5F8F7]"
+          >
+            <div className="flex size-10 items-center justify-center rounded-lg bg-[#EAF5F3]">
+              <ClipboardList className="size-5 text-[#3E8F96]" />
+            </div>
+
+            <div>
+              <p className="text-sm font-semibold text-[#1B2A4A]">
+                My Enquiries
+              </p>
+
+              <p className="mt-0.5 text-xs text-gray-500">
+                Track enquiries, quotations and approvals
               </p>
             </div>
           </Link>
