@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Net;
 
 using Microsoft.Extensions.Logging;
@@ -349,7 +350,19 @@ IConfiguration configuration)
             quotation.QuoteNumber,
             notification.AttemptCount);
 
-        var brochure = await _brochureStorageService.DownloadAsync();
+        EmailAttachment? brochure = null;
+
+        try
+        {
+            brochure = await _brochureStorageService.DownloadAsync();
+        }
+        catch (FileNotFoundException exception)
+        {
+            _logger.LogWarning(
+                exception,
+                "Configured quotation brochure was not found. Sending quotation email without attachment. QuotationId: {QuotationId}",
+                quotation.Id);
+        }
 
         await _emailService.SendAsync(
             customerEmail,
