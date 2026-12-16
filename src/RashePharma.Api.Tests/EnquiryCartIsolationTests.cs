@@ -21,13 +21,17 @@ public sealed class EnquiryCartIsolationTests
 
         Assert.Equal(1, result.Id);
         harness.CartRepository.Verify(
-            repository => repository.RemoveSubmittedItemsAsync(
-                7,
-                It.Is<IReadOnlyCollection<(int ProductVariantId, int Quantity)>>(items =>
-                    items.Count == 2 &&
-                    items.Contains((101, 2)) &&
-                    items.Contains((202, 5)))),
-            Times.Once);
+    repository => repository.RemoveSubmittedItemsAsync(
+        7,
+        It.Is<IReadOnlyCollection<(int ProductVariantId, int Quantity)>>(items =>
+            items.Count == 2 &&
+            items.Any(item =>
+                item.ProductVariantId == 101 &&
+                item.Quantity == 2) &&
+            items.Any(item =>
+                item.ProductVariantId == 202 &&
+                item.Quantity == 5))),
+    Times.Once);
         harness.CartRepository.Verify(
             repository => repository.ClearItemsAsync(It.IsAny<int>()),
             Times.Never);
