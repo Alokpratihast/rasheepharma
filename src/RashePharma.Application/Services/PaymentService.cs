@@ -12,7 +12,6 @@ public class PaymentService : IPaymentService
 {
     private readonly IOrderRepository _orderRepository;
     private readonly IPaymentRepository _paymentRepository;
-    private readonly ICartRepository _cartRepository;
     private readonly IStripeWebhookEventRepository _stripeWebhookEventRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IConfiguration _configuration;
@@ -21,7 +20,6 @@ public class PaymentService : IPaymentService
     public PaymentService(
         IOrderRepository orderRepository,
         IPaymentRepository paymentRepository,
-        ICartRepository cartRepository,
         IStripeWebhookEventRepository stripeWebhookEventRepository,
         IEmailNotificationRepository emailNotificationRepository,
         IEmailNotificationService emailNotificationService,
@@ -30,7 +28,6 @@ public class PaymentService : IPaymentService
     {
         _orderRepository = orderRepository;
         _paymentRepository = paymentRepository;
-        _cartRepository = cartRepository;
         _stripeWebhookEventRepository = stripeWebhookEventRepository;
         _unitOfWork = unitOfWork;
         _configuration = configuration;
@@ -567,7 +564,7 @@ public class PaymentService : IPaymentService
          * Payment       -> Completed
          * Order         -> Paid
          * History       -> Paid
-         * Cart          -> Clear
+         * Cart          -> untouched
          * Email Queue   -> Pending
          */
         var completedSession =
@@ -799,14 +796,6 @@ public class PaymentService : IPaymentService
             };
             await _orderRepository
                 .AddStatusHistoryAsync(statusHistory);
-            var cart =
-                await _cartRepository
-                    .GetByUserIdAsync(order.UserId);
-            if (cart != null)
-            {
-                await _cartRepository
-                    .ClearItemsAsync(cart.Id);
-            }
             var webhookEvent = new StripeWebhookEvent
             {
                 StripeEventId = stripeEvent.Id,
