@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { getCategoryHref } from "@/lib/category-url";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -90,7 +91,7 @@ export function HeaderSearch({
       .slice(0, 4)
       .map((c) => ({
         key: `c-${c.id}`,
-        href: `/products/category/${c.slug}`,
+        href: getCategoryHref(c),
         title: c.name,
         type: "category",
       }));

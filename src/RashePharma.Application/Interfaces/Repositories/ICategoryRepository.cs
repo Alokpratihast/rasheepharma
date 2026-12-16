@@ -12,6 +12,8 @@ public interface ICategoryRepository
 
     Task<Category?> GetBySlugAsync(string slug);
 
+    Task<Category?> GetByNameAsync(string name);
+
     Task AddAsync(Category category);
 
     Task UpdateAsync(Category category);

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { getCategoryHref } from "@/lib/category-url";
 import {
   ArrowUpRight,
   Baby,
@@ -198,7 +199,7 @@ export function CategoriesMegaMenu({
               categories.map((category) => (
                 <div key={category.id}>
                   <Link
-                    href={`/products/category/${category.slug}`}
+                    href={getCategoryHref(category)}
                     onClick={handleNavigate}
                     className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-brand-dark transition-colors hover:bg-primary-light/60 hover:text-primary"
                   >
@@ -226,7 +227,7 @@ export function CategoriesMegaMenu({
                       {category.children.map((child) => (
                         <div key={child.id}>
                           <Link
-                            href={`/products/category/${child.slug}`}
+                            href={getCategoryHref(child)}
                             onClick={handleNavigate}
                             className="block rounded-lg px-3 py-2 text-xs font-medium text-brand-dark transition-colors hover:bg-primary-light/60 hover:text-primary"
                           >
@@ -454,7 +455,7 @@ export function CategoriesMegaMenu({
                           </div>
 
                           <Link
-                            href={`/products/category/${selected.slug}`}
+                            href={getCategoryHref(selected)}
                             onClick={handleNavigate}
                             className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-primary-light px-4 text-sm font-semibold text-primary transition-colors hover:bg-primary hover:text-white"
                           >
@@ -473,7 +474,7 @@ export function CategoriesMegaMenu({
                               {selected.children.map((child) => (
                                 <Link
                                   key={child.id}
-                                  href={`/products/category/${child.slug}`}
+                                  href={getCategoryHref(child)}
                                   onClick={handleNavigate}
                                   className="rounded-full border border-border px-3.5 py-1.5 text-sm font-medium text-brand-dark transition-colors hover:border-primary hover:text-primary"
                                 >

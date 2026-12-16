@@ -575,20 +575,38 @@ public class BulkUploadService : IBulkUploadService
                     throw new InvalidOperationException(
                         "Category is required.");
                 }
-                var categorySlug = row.Category.Trim();
-                var category = await _categoryRepository.GetBySlugAsync(
-                    categorySlug);
+                var categoryName = row.Category.Trim();
+                var requestedCategorySlug = CategorySlug.Create(categoryName);
+                if (string.IsNullOrWhiteSpace(requestedCategorySlug))
+                {
+                    throw new InvalidOperationException(
+                        "Category name must contain letters or numbers.");
+                }
+
+                // Workbooks contain human-readable category names. Resolve those by
+                // name first, while retaining compatibility with existing slug-based
+                // workbooks and legacy rows whose slug was saved as the raw name.
+                var category = await _categoryRepository.GetByNameAsync(categoryName)
+                    ?? await _categoryRepository.GetBySlugAsync(categoryName)
+                    ?? await _categoryRepository.GetBySlugAsync(requestedCategorySlug);
                 if (category == null)
                 {
                     category = new Category
                     {
-                        Name = categorySlug,
-                        Slug = categorySlug,
+                        Name = categoryName,
+                        Slug = await GetUniqueCategorySlugAsync(requestedCategorySlug),
                         IsActive = true,
                         CreatedAt = DateTime.UtcNow
                     };
                     await _categoryRepository.AddAsync(category);
                     // Save the category and progress only if this worker still owns the job.
+                    await SaveProgressAsync(job, claimToken, cancellationToken);
+                }
+                else if (!string.Equals(category.Slug, requestedCategorySlug, StringComparison.Ordinal))
+                {
+                    category.Slug = await GetUniqueCategorySlugAsync(requestedCategorySlug);
+                    category.UpdatedAt = DateTime.UtcNow;
+                    await _categoryRepository.UpdateAsync(category);
                     await SaveProgressAsync(job, claimToken, cancellationToken);
                 }
                 var slug = row.Slug.Trim();
@@ -663,6 +681,22 @@ public class BulkUploadService : IBulkUploadService
                     claimToken,
                     cancellationToken);
             }
+        }
+    }
+
+    private async Task<string> GetUniqueCategorySlugAsync(string baseSlug)
+    {
+        if (!await _categoryRepository.ExistsBySlugAsync(baseSlug))
+            return baseSlug;
+
+        for (var suffix = 2; ; suffix++)
+        {
+            var suffixText = $"-{suffix}";
+            var candidate = baseSlug[..Math.Min(baseSlug.Length, 200 - suffixText.Length)]
+                .TrimEnd('-') + suffixText;
+
+            if (!await _categoryRepository.ExistsBySlugAsync(candidate))
+                return candidate;
         }
     }
     /// <summary>Validates and inserts or updates product variants, converting INR prices to USD.</summary>

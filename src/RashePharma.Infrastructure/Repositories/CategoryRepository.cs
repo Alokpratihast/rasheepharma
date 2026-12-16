@@ -45,6 +45,15 @@ public class CategoryRepository : ICategoryRepository
             .FirstOrDefaultAsync(c => c.Slug == slug);
     }
 
+    public async Task<Category?> GetByNameAsync(string name)
+    {
+        var normalizedName = name.Trim().ToLower();
+
+        return await _context.Categories
+            .Include(c => c.ParentCategory)
+            .FirstOrDefaultAsync(c => c.Name.Trim().ToLower() == normalizedName);
+    }
+
     public async Task AddAsync(Category category)
     {
         await _context.Categories.AddAsync(category);

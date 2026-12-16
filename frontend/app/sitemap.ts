@@ -5,6 +5,7 @@ import type { PublicBlogPostPage } from "@/types/blog";
 import type { ProductList } from "@/types/product";
 import { cityLandingPageSeeder } from "@/data/seed/cityLandingPageSeeder";
 import type { LocationSeoPage, LocationSeoRouteStatus } from "@/types/location-seo-page";
+import { getCategoryUrlSlug } from "@/lib/category-url";
 
 const apiBase = (
   process.env.API_INTERNAL_BASE_URL ??
@@ -133,7 +134,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...(categories ?? [])
       .filter((category) => category.isActive && category.slug)
       .map((category) => ({
-        url: `${siteUrl}/products/category/${encodeURIComponent(category.slug)}`,
+        url: `${siteUrl}/products/category/${encodeURIComponent(getCategoryUrlSlug(category))}`,
         changeFrequency: "weekly" as const,
         priority: 0.6,
       })),

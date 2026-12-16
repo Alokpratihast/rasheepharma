@@ -353,6 +353,42 @@ public async Task ProcessAsync_SkuMatching_ShouldIgnoreCase()
     }
 
     [Fact]
+    public async Task ProcessAsync_CategoryDisplayName_ShouldCreateCleanCategorySlug()
+    {
+        var row = ValidProduct();
+        row.Category = "Inhalers & Respules";
+
+        await ProcessAsync(row);
+
+        var category = Assert.Single(_categoryRepository.AddedCategories);
+        Assert.Equal("Inhalers & Respules", category.Name);
+        Assert.Equal("inhalers-and-respules", category.Slug);
+        Assert.Equal(1, _bulkRepository.Job!.SuccessCount);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_LegacyRawCategorySlug_ShouldRepairSlugAndReuseCategory()
+    {
+        var existingCategory = new Category
+        {
+            Id = 19,
+            Name = "Inhalers & Respules",
+            Slug = "Inhalers & Respules",
+            IsActive = true
+        };
+        _categoryRepository.AddedCategories.Add(existingCategory);
+
+        var row = ValidProduct();
+        row.Category = "Inhalers & Respules";
+        await ProcessAsync(row);
+
+        Assert.Equal(0, _categoryRepository.AddCallCount);
+        Assert.Equal("inhalers-and-respules", existingCategory.Slug);
+        Assert.Equal(19, Assert.Single(_productRepository.AddedProducts).CategoryId);
+        Assert.Equal(1, _bulkRepository.Job!.SuccessCount);
+    }
+
+    [Fact]
     public async Task ProcessAsync_ExistingProduct_ShouldUpdateProduct()
     {
         var existingProduct = new Product
@@ -644,6 +680,10 @@ public async Task ProcessAsync_SkuMatching_ShouldIgnoreCase()
         public Task<Category?> GetBySlugAsync(string slug)
             => Task.FromResult<Category?>(
                 AddedCategories.FirstOrDefault(c => c.Slug == slug));
+
+        public Task<Category?> GetByNameAsync(string name)
+            => Task.FromResult<Category?>(AddedCategories.FirstOrDefault(
+                c => string.Equals(c.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)));
 
         public Task AddAsync(Category category)
         {

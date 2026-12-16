@@ -7,6 +7,7 @@ import { ProductGrid } from "@/components/product/ProductGrid";
 import { categoryService } from "@/services/category.service";
 import { productService } from "@/services/product.service";
 import type { ProductList } from "@/types/product";
+import { ApiError } from "@/lib/api/client";
 
 interface CategoryProductsPageProps {
   params: Promise<{
@@ -27,8 +28,12 @@ export default async function CategoryProductsPage({
 
   try {
     category = await categoryService.getBySlug(slug);
-  } catch {
-    notFound();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      notFound();
+    }
+
+    throw error;
   }
 
   if (!category || !category.isActive) {

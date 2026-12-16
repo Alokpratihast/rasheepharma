@@ -75,7 +75,13 @@ public class CategoryService : ICategoryService
 
     public async Task<CategoryDetailsDto> CreateAsync(CategoryCreateDto dto)
     {
-        if (await _categoryRepository.ExistsBySlugAsync(dto.Slug))
+        var slug = CategorySlug.Create(
+            string.IsNullOrWhiteSpace(dto.Slug) ? dto.Name : dto.Slug);
+
+        if (string.IsNullOrWhiteSpace(slug))
+            throw new InvalidOperationException("Category name must contain URL-safe characters.");
+
+        if (await _categoryRepository.ExistsBySlugAsync(slug))
             throw new InvalidOperationException(
                 "A category with this slug already exists.");
 
@@ -92,8 +98,8 @@ public class CategoryService : ICategoryService
 
         var category = new Category
         {
-            Name = dto.Name,
-            Slug = dto.Slug,
+            Name = dto.Name.Trim(),
+            Slug = slug,
             Description = dto.Description,
             IsActive = dto.IsActive,
 
@@ -115,8 +121,14 @@ public class CategoryService : ICategoryService
         if (category == null)
             return null;
 
-        if (category.Slug != dto.Slug &&
-            await _categoryRepository.ExistsBySlugAsync(dto.Slug))
+        var slug = CategorySlug.Create(
+            string.IsNullOrWhiteSpace(dto.Slug) ? dto.Name : dto.Slug);
+
+        if (string.IsNullOrWhiteSpace(slug))
+            throw new InvalidOperationException("Category name must contain URL-safe characters.");
+
+        if (category.Slug != slug &&
+            await _categoryRepository.ExistsBySlugAsync(slug))
         {
             throw new InvalidOperationException(
                 "A category with this slug already exists.");
@@ -138,8 +150,8 @@ public class CategoryService : ICategoryService
                     "The selected parent category does not exist.");
         }
 
-        category.Name = dto.Name;
-        category.Slug = dto.Slug;
+        category.Name = dto.Name.Trim();
+        category.Slug = slug;
         category.Description = dto.Description;
         category.IsActive = dto.IsActive;
 

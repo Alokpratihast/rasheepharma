@@ -5,6 +5,7 @@ import { Container } from "@/components/ui/container";
 import { Reveal } from "@/components/about/Reveal";
 import { SectionHeading } from "@/components/about/SectionHeading";
 import { categoryService } from "@/services/category.service";
+import { getCategoryHref } from "@/lib/category-url";
 import type { Category } from "@/types/category";
 
 /* Categories are loaded from the database, so names, descriptions and slugs
@@ -81,7 +82,7 @@ export async function ProductPortfolio() {
               {categories.map((cat, i) => (
                 <li key={cat.id} className="border-b border-r border-border">
                   <Link
-                    href={`/products/category/${cat.slug}`}
+                    href={getCategoryHref(cat)}
                     className="group flex h-full flex-col p-6 transition-colors hover:bg-primary-light dark:hover:bg-primary/10"
                   >
                     <span className="font-mono text-[11px] text-muted-foreground">

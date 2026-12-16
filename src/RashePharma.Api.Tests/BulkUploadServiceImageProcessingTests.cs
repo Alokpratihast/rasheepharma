@@ -556,6 +556,9 @@ public class BulkUploadServiceImageProcessingTests
         public Task<Category?> GetBySlugAsync(string slug)
             => Task.FromResult<Category?>(null);
 
+        public Task<Category?> GetByNameAsync(string name)
+            => Task.FromResult<Category?>(null);
+
         public Task AddAsync(Category category)
             => Task.CompletedTask;
 
