@@ -96,6 +96,20 @@ public sealed class EnquiryCartIsolationTests
             .Callback<Enquiry>(enquiry =>
             {
                 enquiry.Id = 1;
+                foreach (var item in enquiry.Items)
+                {
+                    item.ProductVariant = new ProductVariant
+                    {
+                        Id = item.ProductVariantId,
+                        IsActive = true,
+                        Product = new Product
+                        {
+                            Id = item.ProductVariantId,
+                            Name = $"Product {item.ProductVariantId}",
+                            IsActive = true
+                        }
+                    };
+                }
                 createdEnquiry = enquiry;
             })
             .Returns(Task.CompletedTask);
