@@ -87,7 +87,7 @@ export function Checkout() {
     try {
       setIsPlacingOrder(true);
 
-      await enquiryService.create({
+      const createdEnquiry = await enquiryService.create({
         addressId: selectedAddressId,
         customerName: [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim(),
         email: user?.email ?? "",
@@ -102,7 +102,7 @@ export function Checkout() {
       });
 
       toast.success("Enquiry submitted. Our team will review your request and share the final quotation.");
-      router.push("/orders");
+      router.push(`/enquiries/${createdEnquiry.id}`);
     } catch (error) {
       console.error("Failed to submit enquiry:", error);
 

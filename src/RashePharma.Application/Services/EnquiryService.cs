@@ -12,6 +12,7 @@ public class EnquiryService : IEnquiryService
     private readonly IEnquiryRepository _enquiryRepository;
     private readonly IProductVariantRepository _variantRepository;
     private readonly IAddressRepository _addressRepository;
+    private readonly ICartRepository _cartRepository;
     private readonly IEmailNotificationRepository _emailNotificationRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmailNotificationService _emailNotificationService;
@@ -22,6 +23,7 @@ public class EnquiryService : IEnquiryService
         IEnquiryRepository enquiryRepository,
         IProductVariantRepository variantRepository,
         IAddressRepository addressRepository,
+        ICartRepository cartRepository,
         IEmailNotificationRepository emailNotificationRepository,
         IUnitOfWork unitOfWork,
         IEmailNotificationService emailNotificationService)
@@ -29,6 +31,7 @@ public class EnquiryService : IEnquiryService
         _enquiryRepository = enquiryRepository;
         _variantRepository = variantRepository;
         _addressRepository = addressRepository;
+        _cartRepository = cartRepository;
         _emailNotificationRepository = emailNotificationRepository;
         _unitOfWork = unitOfWork;
         _emailNotificationService = emailNotificationService;
@@ -201,6 +204,24 @@ public class EnquiryService : IEnquiryService
 
             await _emailNotificationRepository.AddAsync(customerAcknowledgement);
             await _unitOfWork.SaveChangesAsync();
+
+            // Remove only the cart lines represented by this enquiry. The
+            // repository also matches the submitted quantity, so a line
+            // changed concurrently after checkout loaded it is preserved.
+            var cart = await _cartRepository.GetByUserIdAsync(userId.Value);
+            if (cart != null)
+            {
+                var submittedCartItems = dto.Items
+                    .Select(item => (item.ProductVariantId, item.Quantity))
+                    .ToArray();
+
+                await _cartRepository.RemoveSubmittedItemsAsync(
+                    cart.Id,
+                    submittedCartItems);
+
+                await _unitOfWork.SaveChangesAsync();
+            }
+
             await transaction.CommitAsync();
         }
         catch
