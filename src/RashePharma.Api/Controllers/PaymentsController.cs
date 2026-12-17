@@ -70,6 +70,36 @@ public class PaymentsController : ControllerBase
     }
 
     [AllowAnonymous]
+    [HttpPost("paypal/webhook")]
+    public async Task<IActionResult> PayPalWebhook()
+    {
+        using var reader = new StreamReader(Request.Body);
+        var json = await reader.ReadToEndAsync();
+        var headers = Request.Headers.ToDictionary(
+            header => header.Key,
+            header => header.Value.ToString(),
+            StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            await _payPalPaymentService.HandleWebhookAsync(json, headers);
+            return Ok();
+        }
+        catch (InvalidOperationException ex) when (
+            ex.Message.Contains("signature", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("headers are missing", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("payload is empty", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (Exception)
+        {
+            // Return 5xx for transient/provider/database failures so PayPal retries delivery.
+            return StatusCode(StatusCodes.Status500InternalServerError);
+        }
+    }
+
+    [AllowAnonymous]
     [HttpPost("webhook")]
     public async Task<IActionResult> StripeWebhook()
     {
