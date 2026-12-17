@@ -235,6 +235,77 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         return new PayPalCaptureResult(order.OrderNumber, "Paid");
     }
 
+    public async Task HandleWebhookAsync(string json, IReadOnlyDictionary<string, string> headers)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            throw new InvalidOperationException("PayPal webhook payload is empty.");
+
+        using var eventDocument = JsonDocument.Parse(json);
+        var webhookId = _configuration["PayPal:WebhookId"]
+            ?? Environment.GetEnvironmentVariable("PayPal__WebhookId");
+        if (string.IsNullOrWhiteSpace(webhookId))
+            throw new InvalidOperationException("PayPal webhook ID is not configured.");
+
+        string Header(string name) =>
+            headers.TryGetValue(name, out var value) ? value : string.Empty;
+
+        var verificationRequest = new
+        {
+            auth_algo = Header("PAYPAL-AUTH-ALGO"),
+            cert_url = Header("PAYPAL-CERT-URL"),
+            transmission_id = Header("PAYPAL-TRANSMISSION-ID"),
+            transmission_sig = Header("PAYPAL-TRANSMISSION-SIG"),
+            transmission_time = Header("PAYPAL-TRANSMISSION-TIME"),
+            webhook_id = webhookId,
+            webhook_event = eventDocument.RootElement.Clone()
+        };
+
+        if (new[] { verificationRequest.auth_algo, verificationRequest.cert_url,
+                    verificationRequest.transmission_id, verificationRequest.transmission_sig,
+                    verificationRequest.transmission_time }.Any(string.IsNullOrWhiteSpace))
+            throw new InvalidOperationException("Required PayPal webhook signature headers are missing.");
+
+        using var verificationResponse = await SendPayPalAsync(
+            HttpMethod.Post,
+            "/v1/notifications/verify-webhook-signature",
+            verificationRequest);
+        using var verificationDocument = await JsonDocument.ParseAsync(
+            await verificationResponse.Content.ReadAsStreamAsync());
+
+        if (!string.Equals(
+                ReadString(verificationDocument.RootElement, "verification_status"),
+                "SUCCESS",
+                StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("PayPal webhook signature verification failed.");
+
+        var eventType = ReadString(eventDocument.RootElement, "event_type");
+        if (!string.Equals(eventType, "PAYMENT.CAPTURE.COMPLETED", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (!eventDocument.RootElement.TryGetProperty("resource", out var resource) ||
+            !resource.TryGetProperty("supplementary_data", out var supplementaryData) ||
+            !supplementaryData.TryGetProperty("related_ids", out var relatedIds))
+            throw new InvalidOperationException("PayPal capture webhook is missing its related order ID.");
+
+        var payPalOrderId = ReadString(relatedIds, "order_id");
+        if (string.IsNullOrWhiteSpace(payPalOrderId))
+            throw new InvalidOperationException("PayPal capture webhook is missing its related order ID.");
+
+        var payment = await _paymentRepository.GetByPayPalOrderIdAsync(payPalOrderId);
+        if (payment == null)
+            return; // Valid PayPal event, but it does not belong to this application.
+
+        if (payment.Status == "Completed")
+            return;
+
+        var order = payment.Order
+            ?? throw new InvalidOperationException("Order associated with this PayPal payment was not found.");
+
+        EnsureOrderPayable(order);
+        using var providerOrder = await GetPayPalOrderAsync(payPalOrderId);
+        await PersistCompletedPaymentAsync(payment, order, providerOrder.RootElement);
+    }
+
     private async Task ExpireLegacyStripeSessionAsync(Payment payment)
     {
         if (string.IsNullOrWhiteSpace(payment.StripeSessionId))
@@ -301,6 +372,9 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
 
     private async Task PersistCompletedPaymentAsync(Payment payment, Order order, JsonElement providerOrder)
     {
+        if (string.Equals(payment.Status, "Completed", StringComparison.OrdinalIgnoreCase))
+            return;
+
         if (!string.Equals(ReadString(providerOrder, "status"), "COMPLETED", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("PayPal has not completed this payment.");
 
@@ -319,7 +393,13 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
 
         var capture = captures[0];
         var capturedAmount = capture.GetProperty("amount");
-        var amount = decimal.Parse(ReadString(capturedAmount, "value") ?? "0", CultureInfo.InvariantCulture);
+        if (!decimal.TryParse(
+                ReadString(capturedAmount, "value"),
+                NumberStyles.Number,
+                CultureInfo.InvariantCulture,
+                out var amount))
+            throw new InvalidOperationException("PayPal returned an invalid capture amount.");
+
         var currency = ReadString(capturedAmount, "currency_code");
         var captureId = ReadString(capture, "id");
         if (!string.Equals(ReadString(capture, "status"), "COMPLETED", StringComparison.OrdinalIgnoreCase) ||
@@ -402,8 +482,14 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         }
         if (!response.IsSuccessStatusCode)
         {
+            var statusCode = (int)response.StatusCode;
+            var debugId = response.Headers.TryGetValues("PayPal-Debug-Id", out var debugValues)
+                ? debugValues.FirstOrDefault()
+                : null;
             response.Dispose();
-            throw new InvalidOperationException("PayPal could not process the request. Please try again.");
+            var diagnostic = string.IsNullOrWhiteSpace(debugId) ? string.Empty : $" PayPal-Debug-Id: {debugId}.";
+            throw new InvalidOperationException(
+                $"PayPal API request failed with HTTP {statusCode}.{diagnostic} Check API credentials, request data, and PayPal dashboard logs.");
         }
 
         return response;
@@ -439,10 +525,14 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         }
     }
 
-    private string GetApiBaseUrl() =>
-        string.Equals(_configuration["PayPal:Environment"], "Live", StringComparison.OrdinalIgnoreCase)
+    private string GetApiBaseUrl()
+    {
+        var environment = _configuration["PayPal:Environment"]
+            ?? Environment.GetEnvironmentVariable("PayPal__Environment");
+        return string.Equals(environment, "Live", StringComparison.OrdinalIgnoreCase)
             ? "https://api-m.paypal.com"
             : "https://api-m.sandbox.paypal.com";
+    }
 
     private static void EnsureUserOwnsOrder(Order order, int userId)
     {
