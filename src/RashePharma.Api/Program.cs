@@ -84,23 +84,14 @@ if (builder.Environment.IsDevelopment())
 var stripeSecretKey = builder.Configuration["Stripe:SecretKey"]
     ?? Environment.GetEnvironmentVariable("Stripe__SecretKey");
 
-if (string.IsNullOrWhiteSpace(stripeSecretKey))
+if (string.IsNullOrWhiteSpace(stripeSecretKey) && builder.Environment.IsEnvironment("Testing"))
+    stripeSecretKey = "sk_test_isolated_host";
+
+if (!string.IsNullOrWhiteSpace(stripeSecretKey))
 {
-    if (builder.Environment.IsEnvironment("Testing"))
-        stripeSecretKey = "sk_test_isolated_host";
+    builder.Configuration["Stripe:SecretKey"] = stripeSecretKey;
+    StripeConfiguration.ApiKey = stripeSecretKey;
 }
-
-if (string.IsNullOrWhiteSpace(stripeSecretKey))
-{
-    throw new InvalidOperationException(
-        "Stripe__SecretKey is not configured.");
-}
-
-builder.Configuration["Stripe:SecretKey"] =
-    stripeSecretKey;
-
-
-StripeConfiguration.ApiKey = stripeSecretKey;
 
 // Webhook Secret
 var stripeWebhookSecret =
@@ -683,6 +674,8 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<
     IPaymentService,
     PaymentService>();
+
+builder.Services.AddHttpClient<IPayPalPaymentService, PayPalPaymentService>();
 
 builder.Services.AddScoped<
     IEnquiryService,

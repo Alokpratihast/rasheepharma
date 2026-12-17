@@ -12,36 +12,27 @@ namespace RashePharma.Api.Controllers;
 public class PaymentsController : ControllerBase
 {
     private readonly IPaymentService _paymentService;
+    private readonly IPayPalPaymentService _payPalPaymentService;
 
     public PaymentsController(
-        IPaymentService paymentService)
+        IPaymentService paymentService,
+        IPayPalPaymentService payPalPaymentService)
     {
         _paymentService = paymentService;
+        _payPalPaymentService = payPalPaymentService;
     }
 
-    [HttpPost("create-checkout-session")]
-    public async Task<IActionResult> CreateCheckoutSession(
-        [FromBody] CreateCheckoutSessionRequest request)
+    [HttpPost("paypal/create-order")]
+    public async Task<IActionResult> CreatePayPalOrder(
+        [FromBody] CreatePayPalOrderRequest request)
     {
-        var userIdClaim =
-            User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-
-        if (!int.TryParse(userIdClaim, out var userId))
-        {
+        var userId = GetCurrentUserId();
+        if (userId == null)
             return Unauthorized();
-        }
 
         try
         {
-            var checkoutUrl =
-                await _paymentService.CreateCheckoutSessionAsync(
-                    userId,
-                    request);
-
-            return Ok(new
-            {
-                checkoutUrl
-            });
+            return Ok(await _payPalPaymentService.CreateOrderAsync(userId.Value, request.OrderId));
         }
         catch (UnauthorizedAccessException)
         {
@@ -53,6 +44,28 @@ public class PaymentsController : ControllerBase
             {
                 message = ex.Message
             });
+        }
+    }
+
+    [HttpPost("paypal/capture")]
+    public async Task<IActionResult> CapturePayPalOrder(
+        [FromBody] CapturePayPalOrderRequest request)
+    {
+        var userId = GetCurrentUserId();
+        if (userId == null)
+            return Unauthorized();
+
+        try
+        {
+            return Ok(await _payPalPaymentService.CaptureOrderAsync(userId.Value, request.PayPalOrderId));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
         }
     }
 
@@ -87,5 +100,11 @@ public class PaymentsController : ControllerBase
                 message = ex.Message
             });
         }
+    }
+
+    private int? GetCurrentUserId()
+    {
+        var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        return int.TryParse(userIdClaim, out var userId) ? userId : null;
     }
 }

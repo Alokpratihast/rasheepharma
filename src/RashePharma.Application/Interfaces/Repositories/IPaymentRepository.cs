@@ -12,6 +12,8 @@ public interface IPaymentRepository
 
     Task<Payment?> GetByStripePaymentIntentIdAsync(string stripePaymentIntentId);
 
+    Task<Payment?> GetByPayPalOrderIdAsync(string payPalOrderId);
+
     Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
         string checkoutIdempotencyKey);
 

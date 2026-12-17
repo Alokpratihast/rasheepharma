@@ -550,7 +550,23 @@ public class ApplicationDbContext : DbContext
             .IsUnique()
             .HasFilter("[StripePaymentIntentId] IS NOT NULL");
 
+        modelBuilder.Entity<Payment>()
+            .Property(p => p.PayPalOrderId)
+            .HasMaxLength(450);
 
+        modelBuilder.Entity<Payment>()
+            .HasIndex(p => p.PayPalOrderId)
+            .IsUnique()
+            .HasFilter("[PayPalOrderId] IS NOT NULL");
+
+        modelBuilder.Entity<Payment>()
+            .Property(p => p.PayPalCaptureId)
+            .HasMaxLength(450);
+
+        modelBuilder.Entity<Payment>()
+            .HasIndex(p => p.PayPalCaptureId)
+            .IsUnique()
+            .HasFilter("[PayPalCaptureId] IS NOT NULL");
 
         // =====================================================
         // Email Notification Unique Indexes

@@ -1,101 +1,103 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { CheckCircle2, Loader2, XCircle } from "lucide-react";
+import { paymentService } from "@/services/paymentService";
+
+type ConfirmationState = "loading" | "success" | "legacy" | "error";
 
 function PaymentSuccessContent() {
   const searchParams = useSearchParams();
-  const router = useRouter();
-
-  const sessionId = searchParams.get("session_id");
-
-  const [countdown, setCountdown] = useState(5);
+  const paypalOrderId = searchParams.get("token");
+  const stripeSessionId = searchParams.get("session_id");
+  const [state, setState] = useState<ConfirmationState>("loading");
+  const [orderNumber, setOrderNumber] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
-    const redirectTimer = setTimeout(() => {
-      router.replace("/");
-    }, 5000);
+    if (paypalOrderId) {
+      let active = true;
+      void paymentService.capturePayPalOrder(paypalOrderId)
+        .then((result) => {
+          if (!active) return;
+          setOrderNumber(result.orderNumber);
+          setState("success");
+        })
+        .catch((error: unknown) => {
+          if (!active) return;
+          setErrorMessage(
+            error instanceof Error
+              ? error.message
+              : "We could not confirm the PayPal payment. Check your orders and contact support if needed."
+          );
+          setState("error");
+        });
 
-    const countdownTimer = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          clearInterval(countdownTimer);
-          return 0;
-        }
+      return () => {
+        active = false;
+      };
+    }
 
-        return prev - 1;
-      });
-    }, 1000);
+    setState(stripeSessionId ? "legacy" : "error");
+    if (!stripeSessionId)
+      setErrorMessage("No PayPal payment reference was received.");
+  }, [paypalOrderId, stripeSessionId]);
 
-    return () => {
-      clearTimeout(redirectTimer);
-      clearInterval(countdownTimer);
-    };
-  }, [router]);
-
-  const handleBackToHome = () => {
-    router.replace("/");
-  };
+  const title = state === "success"
+    ? "Payment Successful"
+    : state === "loading"
+      ? "Confirming Payment"
+      : state === "legacy"
+        ? "Payment Submitted"
+        : "Payment Confirmation Needed";
 
   return (
-    <main className="min-h-screen bg-background flex items-center justify-center px-6 py-12">
-      <div className="w-full max-w-md">
-        <div className="rounded-2xl border bg-card p-8 text-center shadow-sm sm:p-10">
-          {/* Success Icon */}
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100">
-            <svg
-              className="h-8 w-8 text-green-600"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+    <main className="flex min-h-screen items-center justify-center bg-background px-6 py-12">
+      <div className="w-full max-w-md rounded-2xl border bg-card p-8 text-center shadow-sm sm:p-10">
+        {state === "loading" ? (
+          <Loader2 className="mx-auto size-12 animate-spin text-primary" />
+        ) : state === "success" ? (
+          <CheckCircle2 className="mx-auto size-14 text-green-600" />
+        ) : state === "error" ? (
+          <XCircle className="mx-auto size-14 text-red-500" />
+        ) : (
+          <CheckCircle2 className="mx-auto size-14 text-primary" />
+        )}
+
+        <h1 className="mt-6 text-3xl font-bold tracking-tight">{title}</h1>
+        <p className="mt-3 text-muted-foreground">
+          {state === "loading"
+            ? "PayPal approved the payment. We are confirming it with PayPal now."
+            : state === "success"
+              ? "Your payment is confirmed and the order has been marked as paid."
+              : state === "legacy"
+                ? "Your earlier Stripe payment is being confirmed. Check your order status shortly."
+                : errorMessage}
+        </p>
+
+        {orderNumber && (
+          <p className="mt-4 rounded-lg bg-muted/50 px-4 py-3 text-sm font-medium">
+            Order {orderNumber}
+          </p>
+        )}
+
+        <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:justify-center">
+          {orderNumber ? (
+            <Link
+              href={`/orders/${encodeURIComponent(orderNumber)}`}
+              className="rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground"
             >
-              <path d="M20 6 9 17l-5-5" />
-            </svg>
-          </div>
-
-          {/* Heading */}
-          <h1 className="mt-6 text-3xl font-bold tracking-tight">
-            Payment Successful
-          </h1>
-
-          <p className="mt-3 text-muted-foreground">
-            Your payment has been successfully processed and your order has
-            been confirmed.
-          </p>
-
-          {/* Session Reference */}
-          {sessionId && (
-            <div className="mt-6 rounded-lg bg-muted/50 px-4 py-3">
-              <p className="text-xs text-muted-foreground">
-                Payment Reference
-              </p>
-
-              <p className="mt-1 break-all text-sm font-medium">
-                {sessionId}
-              </p>
-            </div>
-          )}
-
-          {/* Redirect Information */}
-          <p className="mt-6 text-sm text-muted-foreground">
-            Redirecting you to the home page in{" "}
-            <span className="font-semibold text-foreground">
-              {countdown}
-            </span>{" "}
-            {countdown === 1 ? "second" : "seconds"}...
-          </p>
-
-          {/* Home Button */}
-          <button
-            type="button"
-            onClick={handleBackToHome}
-            className="mt-6 w-full rounded-lg bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+              View Order
+            </Link>
+          ) : null}
+          <Link
+            href="/orders"
+            className="rounded-xl border px-5 py-3 text-sm font-semibold"
           >
-            Back to Home
-          </button>
+            View My Orders
+          </Link>
         </div>
       </div>
     </main>
@@ -106,10 +108,8 @@ export default function PaymentSuccessPage() {
   return (
     <Suspense
       fallback={
-        <main className="min-h-screen flex items-center justify-center px-6">
-          <p className="text-muted-foreground">
-            Loading payment details...
-          </p>
+        <main className="flex min-h-screen items-center justify-center px-6">
+          <Loader2 className="size-6 animate-spin" />
         </main>
       }
     >

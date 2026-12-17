@@ -1,0 +1,500 @@
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using RashePharma.Application.Interfaces;
+using RashePharma.Application.Interfaces.Repositories;
+using RashePharma.Application.Interfaces.Services;
+using RashePharma.Domain.Entities;
+using Stripe.Checkout;
+
+namespace RashePharma.Application.Services;
+
+public sealed class PayPalPaymentService : IPayPalPaymentService
+{
+    private readonly HttpClient _httpClient;
+    private readonly IConfiguration _configuration;
+    private readonly IOrderRepository _orderRepository;
+    private readonly IPaymentRepository _paymentRepository;
+    private readonly IEmailNotificationRepository _emailNotificationRepository;
+    private readonly IEmailNotificationService _emailNotificationService;
+    private readonly IUnitOfWork _unitOfWork;
+
+    public PayPalPaymentService(
+        HttpClient httpClient,
+        IConfiguration configuration,
+        IOrderRepository orderRepository,
+        IPaymentRepository paymentRepository,
+        IEmailNotificationRepository emailNotificationRepository,
+        IEmailNotificationService emailNotificationService,
+        IUnitOfWork unitOfWork)
+    {
+        _httpClient = httpClient;
+        _configuration = configuration;
+        _orderRepository = orderRepository;
+        _paymentRepository = paymentRepository;
+        _emailNotificationRepository = emailNotificationRepository;
+        _emailNotificationService = emailNotificationService;
+        _unitOfWork = unitOfWork;
+    }
+
+    public async Task<PayPalCheckoutResult> CreateOrderAsync(int userId, int orderId)
+    {
+        var order = await _orderRepository.GetByIdAsync(orderId)
+            ?? throw new InvalidOperationException("Order not found.");
+        EnsureUserOwnsOrder(order, userId);
+        EnsureOrderPayable(order);
+
+        var payment = await _paymentRepository.GetActiveCheckoutByOrderIdAsync(order.Id);
+        if (payment != null && string.Equals(payment.PaymentMethod, "Stripe", StringComparison.OrdinalIgnoreCase))
+        {
+            await ExpireLegacyStripeSessionAsync(payment);
+            payment.Status = "Cancelled";
+            payment.FailureReason = "Replaced by PayPal checkout.";
+            payment.UpdatedAt = DateTime.UtcNow;
+            await _paymentRepository.UpdateAsync(payment);
+            await _unitOfWork.SaveChangesAsync();
+            payment = null;
+        }
+
+        if (payment?.Status == "Completed")
+            return new PayPalCheckoutResult(null, true, order.OrderNumber);
+
+        if (payment != null &&
+            (payment.Amount != order.TotalAmount ||
+             !string.Equals(payment.Currency, order.Currency, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Stored payment does not match this order total.");
+
+        if (payment == null)
+        {
+            payment = new Payment
+            {
+                OrderId = order.Id,
+                Amount = order.TotalAmount,
+                Currency = "USD",
+                Status = "Pending",
+                PaymentMethod = "PayPal",
+                CheckoutIdempotencyKey = Guid.NewGuid().ToString("N"),
+                CreatedAt = DateTime.UtcNow
+            };
+            await _paymentRepository.AddAsync(payment);
+            try
+            {
+                await _unitOfWork.SaveChangesAsync();
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateException)
+            {
+                var concurrentPayment = await _paymentRepository.GetActiveCheckoutByOrderIdAsync(order.Id);
+                if (concurrentPayment == null)
+                    throw;
+
+                payment = concurrentPayment;
+                if (!string.Equals(payment.PaymentMethod, "PayPal", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Another payment attempt is already active for this order.");
+            }
+        }
+        else if (payment.Status == "Failed")
+        {
+            payment.Status = "Pending";
+            payment.FailureReason = null;
+            payment.UpdatedAt = DateTime.UtcNow;
+            await _paymentRepository.UpdateAsync(payment);
+            await _unitOfWork.SaveChangesAsync();
+        }
+
+        if (!string.IsNullOrWhiteSpace(payment.PayPalOrderId))
+        {
+            using var priorPayPalOrder = await GetPayPalOrderAsync(payment.PayPalOrderId);
+            var priorStatus = ReadString(priorPayPalOrder.RootElement, "status");
+
+            if (string.Equals(priorStatus, "COMPLETED", StringComparison.OrdinalIgnoreCase))
+            {
+                await PersistCompletedPaymentAsync(payment, order, priorPayPalOrder.RootElement);
+                return new PayPalCheckoutResult(null, true, order.OrderNumber);
+            }
+
+            if (string.Equals(priorStatus, "APPROVED", StringComparison.OrdinalIgnoreCase))
+            {
+                using var captured = await CaptureAtPayPalAsync(payment);
+                await PersistCompletedPaymentAsync(payment, order, captured.RootElement);
+                return new PayPalCheckoutResult(null, true, order.OrderNumber);
+            }
+
+            if (string.Equals(priorStatus, "CREATED", StringComparison.OrdinalIgnoreCase))
+            {
+                var priorApprovalUrl = FindApprovalUrl(priorPayPalOrder.RootElement);
+                if (priorApprovalUrl != null)
+                    return new PayPalCheckoutResult(priorApprovalUrl, false, order.OrderNumber);
+            }
+
+            payment.PayPalOrderId = null;
+            payment.CheckoutIdempotencyKey = Guid.NewGuid().ToString("N");
+            payment.UpdatedAt = DateTime.UtcNow;
+            await _paymentRepository.UpdateAsync(payment);
+            await _unitOfWork.SaveChangesAsync();
+        }
+
+        var frontendBaseUrl = _configuration["Frontend:BaseUrl"]?.TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(frontendBaseUrl))
+            throw new InvalidOperationException("Frontend base URL is not configured.");
+
+        try
+        {
+            var createRequest = new
+            {
+                intent = "CAPTURE",
+                purchase_units = new[]
+                {
+                    new
+                    {
+                        reference_id = order.OrderNumber,
+                        custom_id = payment.Id.ToString(CultureInfo.InvariantCulture),
+                        invoice_id = order.OrderNumber,
+                        amount = new
+                        {
+                            currency_code = "USD",
+                            value = FormatAmount(order.TotalAmount)
+                        }
+                    }
+                },
+                application_context = new
+                {
+                    brand_name = "Rashe Lifesciences",
+                    user_action = "PAY_NOW",
+                    return_url = $"{frontendBaseUrl}/payment/success",
+                    cancel_url = $"{frontendBaseUrl}/payment/cancel"
+                }
+            };
+
+            using var created = await SendPayPalAsync(
+                HttpMethod.Post,
+                "/v2/checkout/orders",
+                createRequest,
+                payment.CheckoutIdempotencyKey);
+            using var createdDocument = await JsonDocument.ParseAsync(await created.Content.ReadAsStreamAsync());
+            var root = createdDocument.RootElement;
+            var payPalOrderId = ReadString(root, "id");
+            var approvalUrl = FindApprovalUrl(root);
+
+            if (string.IsNullOrWhiteSpace(payPalOrderId) || string.IsNullOrWhiteSpace(approvalUrl))
+                throw new InvalidOperationException("PayPal did not return a valid approval URL.");
+
+            payment.PayPalOrderId = payPalOrderId;
+            payment.Status = "Pending";
+            payment.FailureReason = null;
+            payment.UpdatedAt = DateTime.UtcNow;
+            await _paymentRepository.UpdateAsync(payment);
+            await _unitOfWork.SaveChangesAsync();
+
+            return new PayPalCheckoutResult(approvalUrl, false, order.OrderNumber);
+        }
+        catch
+        {
+            payment.Status = "Failed";
+            payment.FailureReason = "Unable to create PayPal checkout order.";
+            payment.UpdatedAt = DateTime.UtcNow;
+            await _paymentRepository.UpdateAsync(payment);
+            await _unitOfWork.SaveChangesAsync();
+            throw;
+        }
+    }
+
+    public async Task<PayPalCaptureResult> CaptureOrderAsync(int userId, string payPalOrderId)
+    {
+        if (string.IsNullOrWhiteSpace(payPalOrderId))
+            throw new InvalidOperationException("PayPal order ID is required.");
+
+        var payment = await _paymentRepository.GetByPayPalOrderIdAsync(payPalOrderId)
+            ?? throw new InvalidOperationException("PayPal payment was not found.");
+        var order = payment.Order
+            ?? throw new InvalidOperationException("Order associated with this payment was not found.");
+
+        EnsureUserOwnsOrder(order, userId);
+        if (payment.Status == "Completed")
+            return new PayPalCaptureResult(order.OrderNumber, order.Status);
+        EnsureOrderPayable(order);
+
+        using var providerOrder = await GetPayPalOrderAsync(payPalOrderId);
+        var status = ReadString(providerOrder.RootElement, "status");
+        if (string.Equals(status, "APPROVED", StringComparison.OrdinalIgnoreCase))
+        {
+            using var captured = await CaptureAtPayPalAsync(payment);
+            await PersistCompletedPaymentAsync(payment, order, captured.RootElement);
+        }
+        else if (string.Equals(status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
+        {
+            await PersistCompletedPaymentAsync(payment, order, providerOrder.RootElement);
+        }
+        else
+        {
+            throw new InvalidOperationException("PayPal payment has not been approved.");
+        }
+
+        return new PayPalCaptureResult(order.OrderNumber, "Paid");
+    }
+
+    private async Task ExpireLegacyStripeSessionAsync(Payment payment)
+    {
+        if (string.IsNullOrWhiteSpace(payment.StripeSessionId))
+            return;
+
+        try
+        {
+            var stripeSessions = new SessionService();
+            var session = await stripeSessions.GetAsync(payment.StripeSessionId);
+            if (string.Equals(session.Status, "complete", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Stripe already completed payment for this order. Refresh the order before paying again.");
+
+            if (string.Equals(session.Status, "open", StringComparison.OrdinalIgnoreCase))
+            {
+                session = await stripeSessions.ExpireAsync(payment.StripeSessionId);
+                if (!string.Equals(session.Status, "expired", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The prior Stripe checkout could not be closed. Try again after it expires.");
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException("The prior Stripe checkout could not be verified or closed. Try again later.", ex);
+        }
+    }
+
+    private async Task<JsonDocument> GetPayPalOrderAsync(string payPalOrderId)
+    {
+        using var response = await SendPayPalAsync(
+            HttpMethod.Get,
+            $"/v2/checkout/orders/{Uri.EscapeDataString(payPalOrderId)}");
+        return await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+    }
+
+    private async Task<JsonDocument> CaptureAtPayPalAsync(Payment payment)
+    {
+        var orderId = payment.PayPalOrderId
+            ?? throw new InvalidOperationException("PayPal order ID is missing from the payment record.");
+        var keyInput = Encoding.UTF8.GetBytes($"capture:{payment.Id}:{payment.CheckoutIdempotencyKey}");
+        var requestId = Convert.ToHexString(SHA256.HashData(keyInput).AsSpan(0, 16));
+
+        try
+        {
+            using var response = await SendPayPalAsync(
+                HttpMethod.Post,
+                $"/v2/checkout/orders/{Uri.EscapeDataString(orderId)}/capture",
+                new { },
+                requestId);
+            return await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        }
+        catch (InvalidOperationException)
+        {
+            // If PayPal captured the payment but our request timed out, reconcile
+            // against PayPal's order before treating the attempt as failed.
+            using var latest = await GetPayPalOrderAsync(orderId);
+            if (string.Equals(ReadString(latest.RootElement, "status"), "COMPLETED", StringComparison.OrdinalIgnoreCase))
+                return JsonDocument.Parse(latest.RootElement.GetRawText());
+            throw;
+        }
+    }
+
+    private async Task PersistCompletedPaymentAsync(Payment payment, Order order, JsonElement providerOrder)
+    {
+        if (!string.Equals(ReadString(providerOrder, "status"), "COMPLETED", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("PayPal has not completed this payment.");
+
+        if (!providerOrder.TryGetProperty("purchase_units", out var units) || units.GetArrayLength() != 1)
+            throw new InvalidOperationException("PayPal returned an invalid purchase unit.");
+
+        var unit = units[0];
+        if (!string.Equals(ReadString(unit, "custom_id"), payment.Id.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) ||
+            !string.Equals(ReadString(unit, "invoice_id"), order.OrderNumber, StringComparison.Ordinal))
+            throw new InvalidOperationException("PayPal payment does not match this order.");
+
+        if (!unit.TryGetProperty("payments", out var payments) ||
+            !payments.TryGetProperty("captures", out var captures) ||
+            captures.GetArrayLength() == 0)
+            throw new InvalidOperationException("PayPal capture details are missing.");
+
+        var capture = captures[0];
+        var capturedAmount = capture.GetProperty("amount");
+        var amount = decimal.Parse(ReadString(capturedAmount, "value") ?? "0", CultureInfo.InvariantCulture);
+        var currency = ReadString(capturedAmount, "currency_code");
+        var captureId = ReadString(capture, "id");
+        if (!string.Equals(ReadString(capture, "status"), "COMPLETED", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(currency, order.Currency, StringComparison.OrdinalIgnoreCase) ||
+            amount != order.TotalAmount || payment.Amount != order.TotalAmount ||
+            string.IsNullOrWhiteSpace(captureId))
+            throw new InvalidOperationException("PayPal captured amount or status does not match the order.");
+
+        await using var transaction = await _unitOfWork.BeginTransactionAsync();
+        try
+        {
+            payment.Status = "Completed";
+            payment.PaymentMethod = "PayPal";
+            payment.PayPalCaptureId = captureId;
+            payment.UpdatedAt = DateTime.UtcNow;
+            await _paymentRepository.UpdateAsync(payment);
+
+            order.Status = "Paid";
+            order.UpdatedAt = DateTime.UtcNow;
+            await _orderRepository.UpdateAsync(order);
+            await _orderRepository.AddStatusHistoryAsync(new OrderStatusHistory
+            {
+                OrderId = order.Id,
+                Status = "Paid",
+                Comment = "Payment completed successfully through PayPal."
+            });
+            await _emailNotificationRepository.AddAsync(new EmailNotification
+            {
+                OrderId = order.Id,
+                Type = "OrderInvoice",
+                Status = "Pending",
+                AttemptCount = 0,
+                CreatedAt = DateTime.UtcNow
+            });
+            await _unitOfWork.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
+
+        await _emailNotificationService.ProcessPendingNotificationsAsync(10);
+    }
+
+    private async Task<HttpResponseMessage> SendPayPalAsync(
+        HttpMethod method,
+        string path,
+        object? body = null,
+        string? requestId = null)
+    {
+        // .env is loaded after WebApplication.CreateBuilder in Development, so
+        // IConfiguration may not contain these values. Fall back to the process
+        // environment, matching the existing Stripe configuration behavior.
+        var clientId = _configuration["PayPal:ClientId"]
+            ?? Environment.GetEnvironmentVariable("PayPal__ClientId");
+        var clientSecret = _configuration["PayPal:ClientSecret"]
+            ?? Environment.GetEnvironmentVariable("PayPal__ClientSecret");
+        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
+            throw new InvalidOperationException("PayPal credentials are not configured on the API server.");
+
+        var accessToken = await GetAccessTokenAsync(clientId, clientSecret);
+        using var request = new HttpRequestMessage(method, $"{GetApiBaseUrl()}{path}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        if (!string.IsNullOrWhiteSpace(requestId))
+            request.Headers.TryAddWithoutValidation("PayPal-Request-Id", requestId);
+        if (body != null)
+            request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await _httpClient.SendAsync(request);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new InvalidOperationException("PayPal could not be reached. Check the API server's network connection and try again.", ex);
+        }
+        if (!response.IsSuccessStatusCode)
+        {
+            response.Dispose();
+            throw new InvalidOperationException("PayPal could not process the request. Please try again.");
+        }
+
+        return response;
+    }
+
+    private async Task<string> GetAccessTokenAsync(string clientId, string clientSecret)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{GetApiBaseUrl()}/v1/oauth2/token");
+        var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{clientId}:{clientSecret}"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Basic", credentials);
+        request.Content = new FormUrlEncodedContent(new[]
+        {
+            new KeyValuePair<string, string>("grant_type", "client_credentials")
+        });
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await _httpClient.SendAsync(request);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new InvalidOperationException("PayPal could not be reached. Check the API server's network connection and try again.", ex);
+        }
+        using (response)
+        {
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException("PayPal authentication failed. Check the API server credentials.");
+
+        using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        return ReadString(document.RootElement, "access_token")
+            ?? throw new InvalidOperationException("PayPal did not return an access token.");
+        }
+    }
+
+    private string GetApiBaseUrl() =>
+        string.Equals(_configuration["PayPal:Environment"], "Live", StringComparison.OrdinalIgnoreCase)
+            ? "https://api-m.paypal.com"
+            : "https://api-m.sandbox.paypal.com";
+
+    private static void EnsureUserOwnsOrder(Order order, int userId)
+    {
+        if (order.UserId != userId)
+            throw new UnauthorizedAccessException("You are not authorized to pay for this order.");
+    }
+
+    private static void EnsureOrderPayable(Order order)
+    {
+        var isApprovedB2bOrder = order.EnquiryId.HasValue &&
+            (string.Equals(order.Status, "Approved", StringComparison.OrdinalIgnoreCase) ||
+             (string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase) && order.ApprovedAtUtc.HasValue));
+        if (order.EnquiryId.HasValue ? !isApprovedB2bOrder : !string.Equals(order.Status, "Pending", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Only approved unpaid orders can be paid.");
+        if (order.EnquiryId.HasValue && !order.ApprovedAtUtc.HasValue)
+            throw new InvalidOperationException("This order has no final admin approval timestamp.");
+        if (!string.Equals(order.Currency, "USD", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Only USD payments are supported.");
+        if (order.TotalAmount < 200m)
+            throw new InvalidOperationException("Minimum order value is $200 USD.");
+        if (order.Items == null || order.Items.Count == 0)
+            throw new InvalidOperationException("Order has no items.");
+    }
+
+    private static string FormatAmount(decimal amount) =>
+        amount.ToString("0.00", CultureInfo.InvariantCulture);
+
+    private static string? FindApprovalUrl(JsonElement root)
+    {
+        if (!root.TryGetProperty("links", out var links) || links.ValueKind != JsonValueKind.Array)
+            return null;
+
+        foreach (var link in links.EnumerateArray())
+        {
+            var rel = ReadString(link, "rel");
+            if (rel is "approve" or "payer-action")
+            {
+                var href = ReadString(link, "href");
+                return Uri.TryCreate(href, UriKind.Absolute, out var uri) &&
+                       uri.Scheme == Uri.UriSchemeHttps &&
+                       (uri.Host.Equals("paypal.com", StringComparison.OrdinalIgnoreCase) ||
+                        uri.Host.EndsWith(".paypal.com", StringComparison.OrdinalIgnoreCase))
+                    ? href
+                    : null;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ReadString(JsonElement element, string propertyName) =>
+        element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
+            ? property.GetString()
+            : null;
+}

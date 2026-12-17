@@ -44,6 +44,14 @@ public class PaymentRepository : IPaymentRepository
             p => p.StripePaymentIntentId == stripePaymentIntentId);
 }
 
+    public async Task<Payment?> GetByPayPalOrderIdAsync(string payPalOrderId)
+    {
+        return await _context.Payments
+            .Include(payment => payment.Order)
+                .ThenInclude(order => order.Items)
+            .FirstOrDefaultAsync(payment => payment.PayPalOrderId == payPalOrderId);
+    }
+
 public async Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
     string checkoutIdempotencyKey)
 {
