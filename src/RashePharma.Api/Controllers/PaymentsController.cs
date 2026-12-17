@@ -13,13 +13,16 @@ public class PaymentsController : ControllerBase
 {
     private readonly IPaymentService _paymentService;
     private readonly IPayPalPaymentService _payPalPaymentService;
+    private readonly ILogger<PaymentsController> _logger;
 
     public PaymentsController(
         IPaymentService paymentService,
-        IPayPalPaymentService payPalPaymentService)
+        IPayPalPaymentService payPalPaymentService,
+        ILogger<PaymentsController> logger)
     {
         _paymentService = paymentService;
         _payPalPaymentService = payPalPaymentService;
+        _logger = logger;
     }
 
     [HttpPost("paypal/create-order")]
@@ -92,8 +95,11 @@ public class PaymentsController : ControllerBase
         {
             return BadRequest(new { message = ex.Message });
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            // Keep detailed diagnostics in server logs; never expose provider internals to callers.
+            _logger.LogError(ex, "PayPal webhook processing failed. EventId: {EventId}",
+                TryGetPayPalEventId(json));
             // Return 5xx for transient/provider/database failures so PayPal retries delivery.
             return StatusCode(StatusCodes.Status500InternalServerError);
         }
@@ -129,6 +135,22 @@ public class PaymentsController : ControllerBase
             {
                 message = ex.Message
             });
+        }
+    }
+
+    private static string? TryGetPayPalEventId(string json)
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(json);
+            return document.RootElement.TryGetProperty("id", out var id) &&
+                   id.ValueKind == System.Text.Json.JsonValueKind.String
+                ? id.GetString()
+                : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
         }
     }
 
