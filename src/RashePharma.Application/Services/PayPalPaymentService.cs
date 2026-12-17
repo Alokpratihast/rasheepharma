@@ -486,10 +486,18 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
             var debugId = response.Headers.TryGetValues("PayPal-Debug-Id", out var debugValues)
                 ? debugValues.FirstOrDefault()
                 : null;
+            var errorBody = await response.Content.ReadAsStringAsync();
             response.Dispose();
+
+            // Keep provider diagnostics server-side. Do not return raw provider details
+            // to the browser or include credentials/tokens in logs.
+            const int maxDiagnosticLength = 3000;
+            if (errorBody.Length > maxDiagnosticLength)
+                errorBody = errorBody[..maxDiagnosticLength];
+
             var diagnostic = string.IsNullOrWhiteSpace(debugId) ? string.Empty : $" PayPal-Debug-Id: {debugId}.";
             throw new InvalidOperationException(
-                $"PayPal API request failed with HTTP {statusCode}.{diagnostic} Check API credentials, request data, and PayPal dashboard logs.");
+                $"PayPal API request failed with HTTP {statusCode}.{diagnostic} Provider response: {errorBody}");
         }
 
         return response;
