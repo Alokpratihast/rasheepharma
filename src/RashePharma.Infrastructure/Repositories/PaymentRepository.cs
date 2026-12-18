@@ -68,6 +68,19 @@ public async Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
         await Task.CompletedTask;
     }
 
+    public async Task<bool> TryMarkCompletedAsync(int paymentId, string captureId, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var affected = await _context.Payments
+            .Where(p => p.Id == paymentId && p.Status != "Completed")
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(p => p.Status, "Completed")
+                .SetProperty(p => p.PaymentMethod, "PayPal")
+                .SetProperty(p => p.PayPalCaptureId, captureId)
+                .SetProperty(p => p.UpdatedAt, now), cancellationToken);
+        return affected == 1;
+    }
+
     public async Task<Payment?> GetActiveCheckoutByOrderIdAsync(
     int orderId)
 {
