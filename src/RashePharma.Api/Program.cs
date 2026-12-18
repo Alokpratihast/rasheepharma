@@ -705,6 +705,7 @@ builder.Services.AddScoped<
 
 builder.Services.AddScoped<IPaymentWebhookEventRepository, PaymentWebhookEventRepository>();
 builder.Services.AddScoped<IPaymentWebhookProcessor, PayPalPaymentWebhookProcessor>();
+builder.Services.AddScoped<IPaymentCompletionService, PaymentCompletionService>();
 
 
 if (!builder.Environment.IsEnvironment("Testing"))
