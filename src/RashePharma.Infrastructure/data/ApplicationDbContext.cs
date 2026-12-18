@@ -628,6 +628,7 @@ public class ApplicationDbContext : DbContext
             entity.Property(e => e.Status).HasMaxLength(24).IsRequired();
             entity.Property(e => e.LastError).HasMaxLength(2000);
             entity.Property(e => e.CorrelationId).HasMaxLength(100);
+            entity.Property(e => e.LastManualRetryBy).HasMaxLength(256);
             entity.HasIndex(e => new { e.Provider, e.ProviderEventId }).IsUnique();
             entity.HasIndex(e => new { e.Status, e.NextAttemptAtUtc, e.ReceivedAtUtc });
         });
