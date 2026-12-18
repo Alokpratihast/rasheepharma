@@ -72,7 +72,8 @@ public async Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
     {
         var now = DateTime.UtcNow;
         var affected = await _context.Payments
-            .Where(p => p.Id == paymentId && p.Status != "Completed")
+            .Where(p => p.Id == paymentId &&
+                        (p.Status == "Pending" || p.Status == "Failed"))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(p => p.Status, "Completed")
                 .SetProperty(p => p.PaymentMethod, "PayPal")
