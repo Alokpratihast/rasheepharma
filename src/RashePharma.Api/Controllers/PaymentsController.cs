@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using RashePharma.Application.DTOs.Payments;
 using RashePharma.Application.Interfaces.Services;
 using System.Security.Claims;
 
@@ -11,16 +10,13 @@ namespace RashePharma.Api.Controllers;
 [Authorize]
 public class PaymentsController : ControllerBase
 {
-    private readonly IPaymentService _paymentService;
     private readonly IPayPalPaymentService _payPalPaymentService;
     private readonly ILogger<PaymentsController> _logger;
 
     public PaymentsController(
-        IPaymentService paymentService,
         IPayPalPaymentService payPalPaymentService,
         ILogger<PaymentsController> logger)
     {
-        _paymentService = paymentService;
         _payPalPaymentService = payPalPaymentService;
         _logger = logger;
     }
@@ -102,39 +98,6 @@ public class PaymentsController : ControllerBase
                 TryGetPayPalEventId(json));
             // Return 5xx for transient/provider/database failures so PayPal retries delivery.
             return StatusCode(StatusCodes.Status500InternalServerError);
-        }
-    }
-
-    [AllowAnonymous]
-    [HttpPost("webhook")]
-    public async Task<IActionResult> StripeWebhook()
-    {
-        using var reader = new StreamReader(Request.Body);
-
-        var json = await reader.ReadToEndAsync();
-
-        var stripeSignature =
-            Request.Headers["Stripe-Signature"].FirstOrDefault();
-
-        if (string.IsNullOrWhiteSpace(stripeSignature))
-        {
-            return BadRequest("Missing Stripe-Signature header.");
-        }
-
-        try
-        {
-            await _paymentService.HandleWebhookAsync(
-                json,
-                stripeSignature);
-
-            return Ok();
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
         }
     }
 
