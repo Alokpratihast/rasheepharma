@@ -449,11 +449,15 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         await using var transaction = await _unitOfWork.BeginTransactionAsync();
         try
         {
-            payment.Status = "Completed";
-            payment.PaymentMethod = "PayPal";
-            payment.PayPalCaptureId = captureId;
-            payment.UpdatedAt = DateTime.UtcNow;
-            await _paymentRepository.UpdateAsync(payment);
+            // Compare-and-set in SQL Server: only one concurrent capture/webhook request
+            // can win the Pending/Failed -> Completed transition and create side effects.
+            var wonCompletion = await _paymentRepository.TryMarkCompletedAsync(
+                payment.Id, captureId);
+            if (!wonCompletion)
+            {
+                await transaction.CommitAsync();
+                return;
+            }
 
             order.Status = "Paid";
             order.UpdatedAt = DateTime.UtcNow;
