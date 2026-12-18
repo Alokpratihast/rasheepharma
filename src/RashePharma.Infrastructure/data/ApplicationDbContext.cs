@@ -619,6 +619,19 @@ public class ApplicationDbContext : DbContext
         .HasIndex(e => e.StripeEventId)
         .IsUnique();
 
+        modelBuilder.Entity<PaymentWebhookEvent>(entity =>
+        {
+            entity.Property(e => e.Provider).HasMaxLength(32).IsRequired();
+            entity.Property(e => e.ProviderEventId).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.EventType).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.ProviderResourceId).HasMaxLength(200);
+            entity.Property(e => e.Status).HasMaxLength(24).IsRequired();
+            entity.Property(e => e.LastError).HasMaxLength(2000);
+            entity.Property(e => e.CorrelationId).HasMaxLength(100);
+            entity.HasIndex(e => new { e.Provider, e.ProviderEventId }).IsUnique();
+            entity.HasIndex(e => new { e.Status, e.NextAttemptAtUtc, e.ReceivedAtUtc });
+        });
+
         // =====================================================
         // Decimal Precision
         // =====================================================
