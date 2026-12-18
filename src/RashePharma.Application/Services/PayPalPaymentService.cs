@@ -425,8 +425,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         string? requestId = null)
     {
         // .env is loaded after WebApplication.CreateBuilder in Development, so
-        // IConfiguration may not contain these values. Fall back to the process
-        // environment, matching the existing Stripe configuration behavior.
+        // IConfiguration may not contain these values. Fall back to process environment.
         var clientId = _configuration["PayPal:ClientId"]
             ?? Environment.GetEnvironmentVariable("PayPal__ClientId");
         var clientSecret = _configuration["PayPal:ClientSecret"]
