@@ -1455,6 +1455,9 @@ namespace RashePharma.Infrastructure.Migrations
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
                     b.Property<int>("AttemptCount").HasColumnType("int");
                     b.Property<string>("CorrelationId").HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<int>("ManualRetryCount").HasColumnType("int");
+                    b.Property<string>("LastManualRetryBy").HasMaxLength(256).HasColumnType("nvarchar(256)");
+                    b.Property<DateTime?>("LastManualRetryAtUtc").HasColumnType("datetime2");
                     b.Property<string>("EventType").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");
                     b.Property<string>("LastError").HasMaxLength(2000).HasColumnType("nvarchar(2000)");
                     b.Property<DateTime?>("LastAttemptAtUtc").HasColumnType("datetime2");
