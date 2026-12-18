@@ -28,7 +28,10 @@ namespace RashePharma.Infrastructure.Migrations
                     ProcessedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
                     LastAttemptAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
                     LastError = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: true),
-                    CorrelationId = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true)
+                    CorrelationId = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                    ManualRetryCount = table.Column<int>(type: "int", nullable: false, defaultValue: 0),
+                    LastManualRetryBy = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: true),
+                    LastManualRetryAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true)
                 },
                 constraints: table => table.PrimaryKey("PK_PaymentWebhookEvents", x => x.Id));
 
