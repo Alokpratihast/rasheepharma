@@ -19,6 +19,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
     private readonly IOrderRepository _orderRepository;
     private readonly IPaymentRepository _paymentRepository;
     private readonly IEmailNotificationRepository _emailNotificationRepository;
+    private readonly IPaymentWebhookEventRepository _paymentWebhookEventRepository;
     private readonly IEmailNotificationService _emailNotificationService;
     private readonly IUnitOfWork _unitOfWork;
 
@@ -28,6 +29,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         IOrderRepository orderRepository,
         IPaymentRepository paymentRepository,
         IEmailNotificationRepository emailNotificationRepository,
+        IPaymentWebhookEventRepository paymentWebhookEventRepository,
         IEmailNotificationService emailNotificationService,
         IUnitOfWork unitOfWork)
     {
@@ -36,6 +38,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         _orderRepository = orderRepository;
         _paymentRepository = paymentRepository;
         _emailNotificationRepository = emailNotificationRepository;
+        _paymentWebhookEventRepository = paymentWebhookEventRepository;
         _emailNotificationService = emailNotificationService;
         _unitOfWork = unitOfWork;
     }
@@ -281,11 +284,43 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
                 StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("PayPal webhook signature verification failed.");
 
-        var eventType = ReadString(eventDocument.RootElement, "event_type");
+        var root = eventDocument.RootElement;
+        var eventId = ReadString(root, "id");
+        var eventType = ReadString(root, "event_type");
+        if (string.IsNullOrWhiteSpace(eventId) || string.IsNullOrWhiteSpace(eventType))
+            throw new InvalidOperationException("PayPal webhook event ID or type is missing.");
+
+        string? resourceId = null;
+        if (root.TryGetProperty("resource", out var resource))
+        {
+            resourceId = ReadString(resource, "id");
+            if (resource.TryGetProperty("supplementary_data", out var supplementaryData) &&
+                supplementaryData.TryGetProperty("related_ids", out var relatedIds))
+                resourceId = ReadString(relatedIds, "order_id") ?? resourceId;
+        }
+
+        await _paymentWebhookEventRepository.EnqueueIfNewAsync(new PaymentWebhookEvent
+        {
+            Provider = "PayPal",
+            ProviderEventId = eventId,
+            EventType = eventType,
+            ProviderResourceId = resourceId,
+            Payload = json,
+            Status = "Pending",
+            ReceivedAtUtc = DateTime.UtcNow,
+            NextAttemptAtUtc = DateTime.UtcNow
+        });
+    }
+
+    public async Task ProcessVerifiedWebhookAsync(string json, CancellationToken cancellationToken = default)
+    {
+        using var eventDocument = JsonDocument.Parse(json);
+        var root = eventDocument.RootElement;
+        var eventType = ReadString(root, "event_type");
         if (!string.Equals(eventType, "PAYMENT.CAPTURE.COMPLETED", StringComparison.OrdinalIgnoreCase))
             return;
 
-        if (!eventDocument.RootElement.TryGetProperty("resource", out var resource) ||
+        if (!root.TryGetProperty("resource", out var resource) ||
             !resource.TryGetProperty("supplementary_data", out var supplementaryData) ||
             !supplementaryData.TryGetProperty("related_ids", out var relatedIds))
             throw new InvalidOperationException("PayPal capture webhook is missing its related order ID.");
@@ -296,9 +331,9 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
 
         var payment = await _paymentRepository.GetByPayPalOrderIdAsync(payPalOrderId);
         if (payment == null)
-            return; // Valid PayPal event, but it does not belong to this application.
+            return;
 
-        if (payment.Status == "Completed")
+        if (string.Equals(payment.Status, "Completed", StringComparison.OrdinalIgnoreCase))
             return;
 
         var order = payment.Order
