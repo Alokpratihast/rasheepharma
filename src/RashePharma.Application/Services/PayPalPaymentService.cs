@@ -8,7 +8,6 @@ using RashePharma.Application.Interfaces;
 using RashePharma.Application.Interfaces.Repositories;
 using RashePharma.Application.Interfaces.Services;
 using RashePharma.Domain.Entities;
-using Stripe.Checkout;
 
 namespace RashePharma.Application.Services;
 
@@ -18,9 +17,8 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
     private readonly IConfiguration _configuration;
     private readonly IOrderRepository _orderRepository;
     private readonly IPaymentRepository _paymentRepository;
-    private readonly IEmailNotificationRepository _emailNotificationRepository;
     private readonly IPaymentWebhookEventRepository _paymentWebhookEventRepository;
-    private readonly IEmailNotificationService _emailNotificationService;
+    private readonly IPaymentCompletionService _paymentCompletionService;
     private readonly IUnitOfWork _unitOfWork;
 
     public PayPalPaymentService(
@@ -28,18 +26,16 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         IConfiguration configuration,
         IOrderRepository orderRepository,
         IPaymentRepository paymentRepository,
-        IEmailNotificationRepository emailNotificationRepository,
         IPaymentWebhookEventRepository paymentWebhookEventRepository,
-        IEmailNotificationService emailNotificationService,
+        IPaymentCompletionService paymentCompletionService,
         IUnitOfWork unitOfWork)
     {
         _httpClient = httpClient;
         _configuration = configuration;
         _orderRepository = orderRepository;
         _paymentRepository = paymentRepository;
-        _emailNotificationRepository = emailNotificationRepository;
         _paymentWebhookEventRepository = paymentWebhookEventRepository;
-        _emailNotificationService = emailNotificationService;
+        _paymentCompletionService = paymentCompletionService;
         _unitOfWork = unitOfWork;
     }
 
@@ -51,9 +47,11 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         EnsureOrderPayable(order);
 
         var payment = await _paymentRepository.GetActiveCheckoutByOrderIdAsync(order.Id);
-        if (payment != null && string.Equals(payment.PaymentMethod, "Stripe", StringComparison.OrdinalIgnoreCase))
+        if (payment != null &&
+            !string.Equals(payment.PaymentMethod, "PayPal", StringComparison.OrdinalIgnoreCase))
         {
-            await ExpireLegacyStripeSessionAsync(payment);
+            // Do not call a retired provider. Preserve the historical payment row and
+            // close only its local active-checkout state before starting PayPal.
             payment.Status = "Cancelled";
             payment.FailureReason = "Replaced by PayPal checkout.";
             payment.UpdatedAt = DateTime.UtcNow;
@@ -344,35 +342,6 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         await PersistCompletedPaymentAsync(payment, order, providerOrder.RootElement);
     }
 
-    private async Task ExpireLegacyStripeSessionAsync(Payment payment)
-    {
-        if (string.IsNullOrWhiteSpace(payment.StripeSessionId))
-            return;
-
-        try
-        {
-            var stripeSessions = new SessionService();
-            var session = await stripeSessions.GetAsync(payment.StripeSessionId);
-            if (string.Equals(session.Status, "complete", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Stripe already completed payment for this order. Refresh the order before paying again.");
-
-            if (string.Equals(session.Status, "open", StringComparison.OrdinalIgnoreCase))
-            {
-                session = await stripeSessions.ExpireAsync(payment.StripeSessionId);
-                if (!string.Equals(session.Status, "expired", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("The prior Stripe checkout could not be closed. Try again after it expires.");
-            }
-        }
-        catch (InvalidOperationException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidOperationException("The prior Stripe checkout could not be verified or closed. Try again later.", ex);
-        }
-    }
-
     private async Task<JsonDocument> GetPayPalOrderAsync(string payPalOrderId)
     {
         using var response = await SendPayPalAsync(
@@ -446,46 +415,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
             string.IsNullOrWhiteSpace(captureId))
             throw new InvalidOperationException("PayPal captured amount or status does not match the order.");
 
-        await using var transaction = await _unitOfWork.BeginTransactionAsync();
-        try
-        {
-            // Compare-and-set in SQL Server: only one concurrent capture/webhook request
-            // can win the Pending/Failed -> Completed transition and create side effects.
-            var wonCompletion = await _paymentRepository.TryMarkCompletedAsync(
-                payment.Id, captureId);
-            if (!wonCompletion)
-            {
-                await transaction.CommitAsync();
-                return;
-            }
-
-            order.Status = "Paid";
-            order.UpdatedAt = DateTime.UtcNow;
-            await _orderRepository.UpdateAsync(order);
-            await _orderRepository.AddStatusHistoryAsync(new OrderStatusHistory
-            {
-                OrderId = order.Id,
-                Status = "Paid",
-                Comment = "Payment completed successfully through PayPal."
-            });
-            await _emailNotificationRepository.AddAsync(new EmailNotification
-            {
-                OrderId = order.Id,
-                Type = "OrderInvoice",
-                Status = "Pending",
-                AttemptCount = 0,
-                CreatedAt = DateTime.UtcNow
-            });
-            await _unitOfWork.SaveChangesAsync();
-            await transaction.CommitAsync();
-        }
-        catch
-        {
-            await transaction.RollbackAsync();
-            throw;
-        }
-
-        await _emailNotificationService.ProcessPendingNotificationsAsync(10);
+        await _paymentCompletionService.CompleteAsync(payment, order, captureId);
     }
 
     private async Task<HttpResponseMessage> SendPayPalAsync(
