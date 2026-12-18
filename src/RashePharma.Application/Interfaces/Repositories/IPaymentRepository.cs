@@ -20,4 +20,6 @@ public interface IPaymentRepository
     Task<Payment?> GetActiveCheckoutByOrderIdAsync(int orderId);
 
     Task UpdateAsync(Payment payment);
+
+    Task<bool> TryMarkCompletedAsync(int paymentId, string captureId, CancellationToken cancellationToken = default);
 }
