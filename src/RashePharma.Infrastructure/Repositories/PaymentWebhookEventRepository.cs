@@ -1,0 +1,104 @@
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using RashePharma.Application.Interfaces.Repositories;
+using RashePharma.Domain.Entities;
+using RashePharma.Infrastructure.Data;
+
+namespace RashePharma.Infrastructure.Repositories;
+
+/// <summary>
+/// SQL Server-backed webhook inbox. Claims are protected by row locks so multiple
+/// API instances cannot process the same event concurrently.
+/// </summary>
+public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventRepository
+{
+    private const int MaxAttempts = 8;
+    private static readonly TimeSpan LeaseTimeout = TimeSpan.FromMinutes(5);
+    private readonly ApplicationDbContext _db;
+
+    public PaymentWebhookEventRepository(ApplicationDbContext db) => _db = db;
+
+    public async Task<bool> EnqueueIfNewAsync(PaymentWebhookEvent item, CancellationToken ct = default)
+    {
+        _db.PaymentWebhookEvents.Add(item);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            _db.Entry(item).State = EntityState.Detached;
+            return false;
+        }
+    }
+
+    public async Task<IReadOnlyList<PaymentWebhookEvent>> ClaimBatchAsync(int batchSize, CancellationToken ct = default)
+    {
+        if (batchSize is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(batchSize));
+        var now = DateTime.UtcNow;
+        var stale = now - LeaseTimeout;
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        var items = await _db.PaymentWebhookEvents
+            .FromSqlInterpolated($"""
+                SELECT TOP ({batchSize}) *
+                FROM PaymentWebhookEvents WITH (UPDLOCK, READPAST, ROWLOCK)
+                WHERE
+                    (Status IN ('Pending','Retry') AND NextAttemptAtUtc <= {now} AND AttemptCount < {MaxAttempts})
+                    OR (Status = 'Processing' AND ProcessingStartedAtUtc <= {stale} AND AttemptCount < {MaxAttempts})
+                ORDER BY ReceivedAtUtc
+                """)
+            .ToListAsync(ct);
+
+        foreach (var item in items)
+        {
+            item.Status = "Processing";
+            item.AttemptCount++;
+            item.LastAttemptAtUtc = now;
+            item.ProcessingStartedAtUtc = now;
+            item.LastError = null;
+        }
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return items;
+    }
+
+    public async Task MarkProcessedAsync(long id, CancellationToken ct = default)
+    {
+        var item = await _db.PaymentWebhookEvents.SingleAsync(x => x.Id == id, ct);
+        item.Status = "Processed";
+        item.ProcessedAtUtc = DateTime.UtcNow;
+        item.ProcessingStartedAtUtc = null;
+        item.LastError = null;
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task MarkFailedAsync(long id, string error, DateTime nextAttemptAtUtc, bool terminal, CancellationToken ct = default)
+    {
+        var item = await _db.PaymentWebhookEvents.SingleAsync(x => x.Id == id, ct);
+        item.Status = terminal || item.AttemptCount >= MaxAttempts ? "DeadLetter" : "Retry";
+        item.NextAttemptAtUtc = nextAttemptAtUtc;
+        item.ProcessingStartedAtUtc = null;
+        item.LastError = error.Length <= 2000 ? error : error[..2000];
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public Task<PaymentWebhookEvent?> GetByIdAsync(long id, CancellationToken ct = default) =>
+        _db.PaymentWebhookEvents.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+
+    public async Task<bool> RetryAsync(long id, CancellationToken ct = default)
+    {
+        var item = await _db.PaymentWebhookEvents.SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (item is null || item.Status is "Processed" or "Processing") return false;
+        item.Status = "Retry";
+        item.AttemptCount = 0;
+        item.NextAttemptAtUtc = DateTime.UtcNow;
+        item.ProcessingStartedAtUtc = null;
+        item.LastError = null;
+        await _db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    private static bool IsUniqueViolation(DbUpdateException ex) =>
+        ex.InnerException is SqlException { Number: 2601 or 2627 };
+}
