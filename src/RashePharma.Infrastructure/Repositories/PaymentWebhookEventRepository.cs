@@ -86,7 +86,7 @@ public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventReposito
     public Task<PaymentWebhookEvent?> GetByIdAsync(long id, CancellationToken ct = default) =>
         _db.PaymentWebhookEvents.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
 
-    public async Task<bool> RetryAsync(long id, CancellationToken ct = default)
+    public async Task<bool> RetryAsync(long id, string actor, CancellationToken ct = default)
     {
         var item = await _db.PaymentWebhookEvents.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (item is null || item.Status is "Processed" or "Processing") return false;
@@ -95,6 +95,9 @@ public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventReposito
         item.NextAttemptAtUtc = DateTime.UtcNow;
         item.ProcessingStartedAtUtc = null;
         item.LastError = null;
+        item.ManualRetryCount++;
+        item.LastManualRetryBy = actor;
+        item.LastManualRetryAtUtc = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
         return true;
     }
