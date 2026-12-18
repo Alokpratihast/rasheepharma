@@ -704,6 +704,7 @@ builder.Services.AddScoped<
     StripeWebhookEventRepository>();
 
 builder.Services.AddScoped<IPaymentWebhookEventRepository, PaymentWebhookEventRepository>();
+builder.Services.AddScoped<IPaymentWebhookProcessor, PayPalPaymentWebhookProcessor>();
 builder.Services.AddHostedService<PaymentWebhookWorker>();
 
 
