@@ -705,11 +705,11 @@ builder.Services.AddScoped<
 
 builder.Services.AddScoped<IPaymentWebhookEventRepository, PaymentWebhookEventRepository>();
 builder.Services.AddScoped<IPaymentWebhookProcessor, PayPalPaymentWebhookProcessor>();
-builder.Services.AddHostedService<PaymentWebhookWorker>();
 
 
 if (!builder.Environment.IsEnvironment("Testing"))
 {
+    builder.Services.AddHostedService<PaymentWebhookWorker>();
     // RabbitMQ transports messages while SQL remains the durable outbox.
     builder.Services.AddRabbitMqTransport(builder.Configuration);
     builder.Services.AddBulkUploadDispatchers(builder.Configuration);
