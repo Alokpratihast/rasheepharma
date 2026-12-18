@@ -21,4 +21,7 @@ public sealed class PaymentWebhookEvent
     public DateTime? LastAttemptAtUtc { get; set; }
     public string? LastError { get; set; }
     public string? CorrelationId { get; set; }
+    public int ManualRetryCount { get; set; }
+    public string? LastManualRetryBy { get; set; }
+    public DateTime? LastManualRetryAtUtc { get; set; }
 }
