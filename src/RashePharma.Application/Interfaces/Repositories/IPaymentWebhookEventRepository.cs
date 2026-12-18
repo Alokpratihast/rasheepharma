@@ -9,5 +9,6 @@ public interface IPaymentWebhookEventRepository
     Task MarkProcessedAsync(long id, CancellationToken cancellationToken = default);
     Task MarkFailedAsync(long id, string error, DateTime nextAttemptAtUtc, bool terminal, CancellationToken cancellationToken = default);
     Task<PaymentWebhookEvent?> GetByIdAsync(long id, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PaymentWebhookEvent>> GetRecentAsync(int take, string? status = null, CancellationToken cancellationToken = default);
     Task<bool> RetryAsync(long id, CancellationToken cancellationToken = default);
 }
