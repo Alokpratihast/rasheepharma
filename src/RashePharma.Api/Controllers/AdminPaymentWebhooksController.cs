@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 using RashePharma.Application.Interfaces.Repositories;
 
 namespace RashePharma.Api.Controllers;
@@ -39,14 +40,18 @@ public sealed class AdminPaymentWebhooksController : ControllerBase
             item.ProcessedAtUtc,
             item.LastAttemptAtUtc,
             item.LastError,
-            item.CorrelationId
+            item.CorrelationId,
+            item.ManualRetryCount,
+            item.LastManualRetryBy,
+            item.LastManualRetryAtUtc
         }));
     }
 
     [HttpPost("{id:long}/retry")]
     public async Task<IActionResult> Retry(long id, CancellationToken cancellationToken)
     {
-        var retried = await _repository.RetryAsync(id, cancellationToken);
+        var actor = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.Identity?.Name ?? "unknown-admin";
+        var retried = await _repository.RetryAsync(id, actor, cancellationToken);
         return retried
             ? Accepted(new { message = "Webhook event queued for retry.", id })
             : NotFound(new { message = "Webhook event was not found or cannot be retried." });
