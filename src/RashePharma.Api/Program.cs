@@ -703,6 +703,9 @@ builder.Services.AddScoped<
     IStripeWebhookEventRepository,
     StripeWebhookEventRepository>();
 
+builder.Services.AddScoped<IPaymentWebhookEventRepository, PaymentWebhookEventRepository>();
+builder.Services.AddHostedService<PaymentWebhookWorker>();
+
 
 if (!builder.Environment.IsEnvironment("Testing"))
 {
