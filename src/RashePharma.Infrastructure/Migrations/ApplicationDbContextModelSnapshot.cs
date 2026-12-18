@@ -1056,6 +1056,14 @@ namespace RashePharma.Infrastructure.Migrations
                     b.Property<string>("StripeSessionId")
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<string>("PayPalOrderId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("PayPalCaptureId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime2");
 
@@ -1068,6 +1076,14 @@ namespace RashePharma.Infrastructure.Migrations
                     b.HasIndex("OrderId")
                         .IsUnique()
                         .HasFilter("[Status] IN ('Pending', 'Failed')");
+
+                    b.HasIndex("PayPalOrderId")
+                        .IsUnique()
+                        .HasFilter("[PayPalOrderId] IS NOT NULL");
+
+                    b.HasIndex("PayPalCaptureId")
+                        .IsUnique()
+                        .HasFilter("[PayPalCaptureId] IS NOT NULL");
 
                     b.HasIndex("StripePaymentIntentId")
                         .IsUnique()

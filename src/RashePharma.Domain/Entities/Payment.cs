@@ -16,12 +16,17 @@ public class Payment
 
     public string? PaymentMethod { get; set; }
 
-    // Stripe Details
+    // Stripe details are retained for historical payment records/webhooks.
     public string? StripeSessionId { get; set; }
 
     public string? StripePaymentIntentId { get; set; }
 
     public string? StripeCustomerId { get; set; }
+
+    // PayPal Orders v2 identifiers for the active checkout provider.
+    public string? PayPalOrderId { get; set; }
+
+    public string? PayPalCaptureId { get; set; }
 
     // Failure Information
     public string? FailureReason { get; set; }

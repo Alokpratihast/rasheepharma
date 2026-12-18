@@ -329,7 +329,7 @@ public class OrderService : IOrderService
             throw new InvalidOperationException("The quotation has expired.");
 
         if (!string.Equals(quotation.Currency, "USD", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Stripe checkout currently supports USD only. Set the quotation currency to USD before approval.");
+            throw new InvalidOperationException("PayPal checkout currently supports USD only. Set the quotation currency to USD before approval.");
 
         if (quotation.Items == null || quotation.Items.Count == 0)
             throw new InvalidOperationException("The quotation has no items.");
@@ -444,10 +444,10 @@ public class OrderService : IOrderService
         if (string.IsNullOrWhiteSpace(requestedStatus))
             throw new InvalidOperationException("Order status is required.");
 
-        // Payment completion is a financial state and can only be set by the
-        // verified Stripe webhook, never by an administrator status edit.
+        // Payment completion is a financial state and can only be set by a
+        // verified payment provider flow, never by an administrator status edit.
         if (string.Equals(requestedStatus, "Paid", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Paid status can only be set by the verified payment webhook.");
+            throw new InvalidOperationException("Paid status can only be set by a verified payment provider flow.");
 
         var allowedStatuses = new[]
         {
