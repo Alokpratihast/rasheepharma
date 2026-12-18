@@ -57,6 +57,9 @@ public class ApplicationDbContext : DbContext
     public DbSet<StripeWebhookEvent> StripeWebhookEvents
     => Set<StripeWebhookEvent>();
 
+    public DbSet<PaymentWebhookEvent> PaymentWebhookEvents
+    => Set<PaymentWebhookEvent>();
+
     public DbSet<EmailNotification> EmailNotifications
     => Set<EmailNotification>();
     public DbSet<Enquiry> Enquiries => Set<Enquiry>();
