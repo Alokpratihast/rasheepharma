@@ -8,10 +8,6 @@ public interface IPaymentRepository
 
     Task<Payment?> GetByIdAsync(int id);
 
-    Task<Payment?> GetByStripeSessionIdAsync(string stripeSessionId);
-
-    Task<Payment?> GetByStripePaymentIntentIdAsync(string stripePaymentIntentId);
-
     Task<Payment?> GetByPayPalOrderIdAsync(string payPalOrderId);
 
     Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
