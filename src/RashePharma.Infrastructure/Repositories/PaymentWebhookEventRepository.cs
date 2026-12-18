@@ -99,6 +99,15 @@ public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventReposito
         return true;
     }
 
+    public async Task<IReadOnlyList<PaymentWebhookEvent>> GetRecentAsync(int take, string? status = null, CancellationToken ct = default)
+    {
+        if (take is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(take));
+        var query = _db.PaymentWebhookEvents.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(status))
+            query = query.Where(x => x.Status == status);
+        return await query.OrderByDescending(x => x.ReceivedAtUtc).Take(take).ToListAsync(ct);
+    }
+
     private static bool IsUniqueViolation(DbUpdateException ex) =>
         ex.InnerException is SqlException { Number: 2601 or 2627 };
 }
