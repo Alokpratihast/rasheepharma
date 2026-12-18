@@ -117,8 +117,10 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
 
             if (string.Equals(priorStatus, "APPROVED", StringComparison.OrdinalIgnoreCase))
             {
+                var priorPayPalOrderId = payment.PayPalOrderId;
                 using var captured = await CaptureAtPayPalAsync(payment);
-                await PersistCompletedPaymentAsync(payment, order, captured.RootElement);
+                using var latest = await GetPayPalOrderAsync(priorPayPalOrderId!);
+                await PersistCompletedPaymentAsync(payment, order, latest.RootElement);
                 return new PayPalCheckoutResult(null, true, order.OrderNumber);
             }
 
@@ -221,7 +223,8 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         if (string.Equals(status, "APPROVED", StringComparison.OrdinalIgnoreCase))
         {
             using var captured = await CaptureAtPayPalAsync(payment);
-            await PersistCompletedPaymentAsync(payment, order, captured.RootElement);
+            using var latest = await GetPayPalOrderAsync(payPalOrderId);
+            await PersistCompletedPaymentAsync(payment, order, latest.RootElement);
         }
         else if (string.Equals(status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
         {
