@@ -26,24 +26,6 @@ public class PaymentRepository : IPaymentRepository
             .FirstOrDefaultAsync(p => p.Id == id);
     }
 
-    public async Task<Payment?> GetByStripeSessionIdAsync(
-        string stripeSessionId)
-    {
-        return await _context.Payments
-            .Include(p => p.Order)
-            .FirstOrDefaultAsync(
-                p => p.StripeSessionId == stripeSessionId);
-    }
-
-    public async Task<Payment?> GetByStripePaymentIntentIdAsync(
-    string stripePaymentIntentId)
-{
-    return await _context.Payments
-        .Include(p => p.Order)
-        .FirstOrDefaultAsync(
-            p => p.StripePaymentIntentId == stripePaymentIntentId);
-}
-
     public async Task<Payment?> GetByPayPalOrderIdAsync(string payPalOrderId)
     {
         return await _context.Payments
