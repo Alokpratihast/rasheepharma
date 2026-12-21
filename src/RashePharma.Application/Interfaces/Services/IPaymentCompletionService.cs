@@ -8,5 +8,5 @@ namespace RashePharma.Application.Interfaces.Services;
 /// </summary>
 public interface IPaymentCompletionService
 {
-    Task CompleteAsync(Payment payment, Order order, string providerCaptureId, CancellationToken cancellationToken = default);
+    Task CompleteAsync(Payment payment, Order order, string paymentMethod, string providerReferenceId, string? providerCustomerId = null, CancellationToken cancellationToken = default);
 }
