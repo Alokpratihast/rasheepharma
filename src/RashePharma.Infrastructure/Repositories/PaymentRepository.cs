@@ -95,30 +95,6 @@ public async Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
         return affected == 1;
     }
 
-    public async Task<bool> TryUpdateStripeStatusAsync(
-        int paymentId,
-        string stripeSessionId,
-        string status,
-        string failureReason,
-        CancellationToken cancellationToken = default)
-    {
-        if (status is not ("Failed" or "Cancelled"))
-            throw new ArgumentOutOfRangeException(nameof(status));
-
-        var now = DateTime.UtcNow;
-        var affected = await _context.Payments
-            .Where(p => p.Id == paymentId &&
-                        p.PaymentMethod == "Stripe" &&
-                        p.StripeSessionId == stripeSessionId &&
-                        (p.Status == "Pending" || p.Status == "Failed"))
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(p => p.Status, status)
-                .SetProperty(p => p.FailureReason, failureReason)
-                .SetProperty(p => p.UpdatedAt, now), cancellationToken);
-
-        return affected == 1;
-    }
-
     public async Task<Payment?> GetActiveCheckoutByOrderIdAsync(
     int orderId)
 {
