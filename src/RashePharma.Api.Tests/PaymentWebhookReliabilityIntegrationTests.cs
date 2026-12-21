@@ -203,4 +203,47 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
             }
         }
     }
+    [Fact]
+    public async Task ClaimBatchAsync_ExpiredFinalAttempt_IsMovedToDeadLetter()
+    {
+        var eventId = $"evt_{Guid.NewGuid():N}";
+        long rowId = 0;
+
+        try
+        {
+            await using (var seed = CreateContext())
+            {
+                var item = NewEvent(eventId);
+                item.Status = "Processing";
+                item.AttemptCount = 8;
+                item.ProcessingStartedAtUtc = DateTime.UtcNow.AddMinutes(-10);
+                item.LeaseToken = Guid.NewGuid();
+                seed.PaymentWebhookEvents.Add(item);
+                await seed.SaveChangesAsync();
+                rowId = item.Id;
+            }
+
+            await using (var worker = CreateContext())
+            {
+                var claimed = await new PaymentWebhookEventRepository(worker).ClaimBatchAsync(1);
+                Assert.Empty(claimed);
+            }
+
+            await using var verify = CreateContext();
+            var persisted = await verify.PaymentWebhookEvents.AsNoTracking()
+                .SingleAsync(x => x.Id == rowId);
+            Assert.Equal("DeadLetter", persisted.Status);
+            Assert.Null(persisted.LeaseToken);
+            Assert.Null(persisted.ProcessingStartedAtUtc);
+        }
+        finally
+        {
+            if (rowId > 0)
+            {
+                await using var cleanup = CreateContext();
+                await cleanup.PaymentWebhookEvents.Where(x => x.Id == rowId).ExecuteDeleteAsync();
+            }
+        }
+    }
+
 }
