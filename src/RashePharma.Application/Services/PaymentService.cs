@@ -200,16 +200,17 @@ public class PaymentService : IPaymentService
             // payment attempt so a completely new attempt can be created.
             if (existingSession.Status == "expired")
             {
-                payment.Status = "Cancelled";
-                payment.FailureReason =
-                    "Stripe Checkout Session expired.";
-                payment.UpdatedAt = DateTime.UtcNow;
+                var cancelled = await _paymentRepository.TryUpdateStripeStatusAsync(
+                    payment.Id,
+                    payment.StripeSessionId,
+                    "Cancelled",
+                    "Stripe Checkout Session expired.");
 
-                await _paymentRepository.UpdateAsync(payment);
-                await _unitOfWork.SaveChangesAsync();
+                if (!cancelled)
+                    throw new InvalidOperationException(
+                        "Stripe payment state changed while the expired checkout was being reconciled. Refresh the order before retrying.");
 
-                // This forces creation of a NEW Payment below with a
-                // NEW Stripe idempotency key.
+                // This forces creation of a NEW Payment below with a NEW idempotency key.
                 payment = null;
             }
         }
