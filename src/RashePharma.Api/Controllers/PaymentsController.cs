@@ -11,46 +11,20 @@ namespace RashePharma.Api.Controllers;
 [Authorize]
 public class PaymentsController : ControllerBase
 {
-    private readonly IPaymentService _paymentService;
     private readonly IPayPalPaymentService _payPalPaymentService;
     private readonly IPaymentProviderResolver _paymentProviderResolver;
     private readonly ILogger<PaymentsController> _logger;
 
     public PaymentsController(
-        IPaymentService paymentService,
         IPayPalPaymentService payPalPaymentService,
         IPaymentProviderResolver paymentProviderResolver,
         ILogger<PaymentsController> logger)
     {
-        _paymentService = paymentService;
         _payPalPaymentService = payPalPaymentService;
         _paymentProviderResolver = paymentProviderResolver;
         _logger = logger;
     }
 
-
-    [HttpPost("create-checkout-session")]
-    public async Task<IActionResult> CreateCheckoutSession(
-        [FromBody] CreateCheckoutSessionRequest request)
-    {
-        var userId = GetCurrentUserId();
-        if (userId == null)
-            return Unauthorized();
-
-        try
-        {
-            var checkoutUrl = await _paymentService.CreateCheckoutSessionAsync(userId.Value, request);
-            return Ok(new { url = checkoutUrl });
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return Forbid();
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
-    }
 
     [HttpPost("paypal/create-order")]
     public async Task<IActionResult> CreatePayPalOrder(
@@ -136,36 +110,6 @@ public class PaymentsController : ControllerBase
         }
     }
 
-
-    [AllowAnonymous]
-    [HttpPost("webhook")]
-    public async Task<IActionResult> StripeWebhook(CancellationToken cancellationToken)
-    {
-        using var reader = new StreamReader(Request.Body);
-        var json = await reader.ReadToEndAsync(cancellationToken);
-        var stripeSignature = Request.Headers["Stripe-Signature"].FirstOrDefault();
-
-        if (string.IsNullOrWhiteSpace(stripeSignature))
-            return BadRequest(new { message = "Missing Stripe-Signature header." });
-
-        try
-        {
-            await _paymentService.HandleWebhookAsync(json, stripeSignature);
-            return Accepted();
-        }
-        catch (InvalidOperationException ex) when (
-            ex.Message.Contains("signature", StringComparison.OrdinalIgnoreCase) ||
-            ex.Message.Contains("secret is not configured", StringComparison.OrdinalIgnoreCase) ||
-            ex.Message.Contains("payload is empty", StringComparison.OrdinalIgnoreCase))
-        {
-            return BadRequest(new { message = ex.Message });
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Stripe webhook intake failed.");
-            return StatusCode(StatusCodes.Status500InternalServerError);
-        }
-    }
 
     private static string? TryGetPayPalEventId(string json)
     {
