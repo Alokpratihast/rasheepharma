@@ -39,7 +39,7 @@ public sealed class PaymentCompletionServiceTests
         var order = new Order { Id = 42, Status = "Approved", OrderNumber = "RP-42" };
         var (service, payments, orders, notifications, unitOfWork, emailService, transaction) = CreateService(false);
 
-        await service.CompleteAsync(payment, order, "CAPTURE-1");
+        await service.CompleteAsync(payment, order, "PayPal", "CAPTURE-1");
 
         payments.Verify(x => x.TryMarkCompletedAsync(17, "PayPal", "CAPTURE-1", null, It.IsAny<CancellationToken>()), Times.Once);
         orders.Verify(x => x.UpdateAsync(It.IsAny<Order>()), Times.Never);
@@ -59,7 +59,7 @@ public sealed class PaymentCompletionServiceTests
         var (service, _, _, _, unitOfWork, _, _) = CreateService(true);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => service.CompleteAsync(payment, order, "CAPTURE-1"));
+            () => service.CompleteAsync(payment, order, "PayPal", "CAPTURE-1"));
 
         unitOfWork.Verify(x => x.BeginTransactionAsync(), Times.Never);
     }
@@ -75,7 +75,7 @@ public sealed class PaymentCompletionServiceTests
     {
         var payments = new Mock<IPaymentRepository>();
         payments.Setup(x => x.TryMarkCompletedAsync(
-                It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(compareAndSetWins);
 
         var orders = new Mock<IOrderRepository>();
