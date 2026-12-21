@@ -42,6 +42,20 @@ public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventReposito
         var stale = now - LeaseTimeout;
 
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
+
+        // A worker can crash after claiming its final allowed attempt. Reclaiming
+        // that row would exceed the retry budget, while ignoring it would leave it
+        // stuck in Processing forever. Terminalize expired final-attempt leases.
+        await _db.PaymentWebhookEvents
+            .Where(x => x.Status == "Processing" &&
+                        x.ProcessingStartedAtUtc <= stale &&
+                        x.AttemptCount >= MaxAttempts)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.Status, "DeadLetter")
+                .SetProperty(x => x.ProcessingStartedAtUtc, (DateTime?)null)
+                .SetProperty(x => x.LeaseToken, (Guid?)null)
+                .SetProperty(x => x.LastError, "Worker lease expired after the maximum processing attempts."), ct);
+
         var items = await _db.PaymentWebhookEvents
             .FromSqlInterpolated($"""
                 SELECT TOP ({batchSize}) *
