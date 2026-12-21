@@ -1,10 +1,14 @@
 using System;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using RashePharma.Infrastructure.Data;
 
 #nullable disable
 
 namespace RashePharma.Infrastructure.Migrations
 {
+    [DbContext(typeof(ApplicationDbContext))]
+    [Migration("20261218160000_AddPaymentWebhookInbox")]
     public partial class AddPaymentWebhookInbox : Migration
     {
         protected override void Up(MigrationBuilder migrationBuilder)
