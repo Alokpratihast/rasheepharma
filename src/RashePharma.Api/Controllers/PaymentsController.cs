@@ -11,13 +11,16 @@ namespace RashePharma.Api.Controllers;
 [Authorize]
 public class PaymentsController : ControllerBase
 {
+    private readonly IPaymentService _paymentService;
     private readonly IPayPalPaymentService _payPalPaymentService;
     private readonly ILogger<PaymentsController> _logger;
 
     public PaymentsController(
+        IPaymentService paymentService,
         IPayPalPaymentService payPalPaymentService,
         ILogger<PaymentsController> logger)
     {
+        _paymentService = paymentService;
         _payPalPaymentService = payPalPaymentService;
         _logger = logger;
     }
@@ -98,6 +101,37 @@ public class PaymentsController : ControllerBase
             _logger.LogError(ex, "PayPal webhook processing failed. EventId: {EventId}",
                 TryGetPayPalEventId(json));
             // Return 5xx for transient/provider/database failures so PayPal retries delivery.
+            return StatusCode(StatusCodes.Status500InternalServerError);
+        }
+    }
+
+
+    [AllowAnonymous]
+    [HttpPost("webhook")]
+    public async Task<IActionResult> StripeWebhook(CancellationToken cancellationToken)
+    {
+        using var reader = new StreamReader(Request.Body);
+        var json = await reader.ReadToEndAsync(cancellationToken);
+        var stripeSignature = Request.Headers["Stripe-Signature"].FirstOrDefault();
+
+        if (string.IsNullOrWhiteSpace(stripeSignature))
+            return BadRequest(new { message = "Missing Stripe-Signature header." });
+
+        try
+        {
+            await _paymentService.HandleWebhookAsync(json, stripeSignature);
+            return Accepted();
+        }
+        catch (InvalidOperationException ex) when (
+            ex.Message.Contains("signature", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("secret is not configured", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("payload is empty", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Stripe webhook intake failed.");
             return StatusCode(StatusCodes.Status500InternalServerError);
         }
     }
