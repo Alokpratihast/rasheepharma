@@ -63,12 +63,13 @@ public async Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
         var now = DateTime.UtcNow;
         var query = _context.Payments.Where(p =>
             p.Id == paymentId &&
-            p.PaymentMethod == paymentMethod &&
-            (p.Status == "Pending" || p.Status == "Failed"));
+            p.PaymentMethod == paymentMethod);
 
         if (string.Equals(paymentMethod, "PayPal", StringComparison.OrdinalIgnoreCase))
         {
-            return await query.ExecuteUpdateAsync(setters => setters
+            return await query
+                .Where(p => p.Status == "Pending" || p.Status == "Failed")
+                .ExecuteUpdateAsync(setters => setters
                 .SetProperty(p => p.Status, "Completed")
                 .SetProperty(p => p.PayPalCaptureId, providerReferenceId)
                 .SetProperty(p => p.UpdatedAt, now), cancellationToken) == 1;
@@ -76,7 +77,12 @@ public async Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
 
         if (string.Equals(paymentMethod, "Stripe", StringComparison.OrdinalIgnoreCase))
         {
-            return await query.ExecuteUpdateAsync(setters => setters
+            // A provider-confirmed success may arrive after an expired/failed
+            // notification was delivered out of order. The verified session ID
+            // and provider payment intent are checked by the service before CAS.
+            return await query
+                .Where(p => p.Status == "Pending" || p.Status == "Failed" || p.Status == "Cancelled")
+                .ExecuteUpdateAsync(setters => setters
                 .SetProperty(p => p.Status, "Completed")
                 .SetProperty(p => p.StripePaymentIntentId, providerReferenceId)
                 .SetProperty(p => p.StripeCustomerId, providerCustomerId)
