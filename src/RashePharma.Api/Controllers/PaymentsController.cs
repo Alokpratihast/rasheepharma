@@ -25,6 +25,30 @@ public class PaymentsController : ControllerBase
         _logger = logger;
     }
 
+
+    [HttpPost("create-checkout-session")]
+    public async Task<IActionResult> CreateCheckoutSession(
+        [FromBody] CreateCheckoutSessionRequest request)
+    {
+        var userId = GetCurrentUserId();
+        if (userId == null)
+            return Unauthorized();
+
+        try
+        {
+            var checkoutUrl = await _paymentService.CreateCheckoutSessionAsync(userId.Value, request);
+            return Ok(new { url = checkoutUrl });
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
     [HttpPost("paypal/create-order")]
     public async Task<IActionResult> CreatePayPalOrder(
         [FromBody] CreatePayPalOrderRequest request)
