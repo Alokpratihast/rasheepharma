@@ -165,6 +165,13 @@ public class PaymentService : IPaymentService
         await _paymentRepository
             .GetActiveCheckoutByOrderIdAsync(order.Id);
 
+    if (existingPayment != null &&
+        !string.Equals(existingPayment.PaymentMethod, "Stripe", StringComparison.OrdinalIgnoreCase))
+    {
+        throw new InvalidOperationException(
+            "Another payment provider already has an active checkout for this order.");
+    }
+
     Payment? payment = null;
 
     if (existingPayment != null)
@@ -255,6 +262,10 @@ public class PaymentService : IPaymentService
             {
                 throw;
             }
+
+            if (!string.Equals(existingPaymentAfterRace.PaymentMethod, "Stripe", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(
+                    "Another payment provider already has an active checkout for this order.");
 
             payment = existingPaymentAfterRace;
         }
@@ -419,8 +430,17 @@ public class PaymentService : IPaymentService
         var orderId = ReadMetadataInt(session, "OrderId");
         var orderNumber = ReadMetadata(session, "OrderNumber");
 
-        if (!string.Equals(ReadString(session, "payment_status"), "paid", StringComparison.OrdinalIgnoreCase))
+        var stripePaymentStatus = ReadString(session, "payment_status");
+        if (!string.Equals(stripePaymentStatus, "paid", StringComparison.OrdinalIgnoreCase))
+        {
+            // Delayed payment methods first emit checkout.session.completed with
+            // payment_status=unpaid and later emit async_payment_succeeded.
+            if (eventType == "checkout.session.completed" &&
+                string.Equals(stripePaymentStatus, "unpaid", StringComparison.OrdinalIgnoreCase))
+                return;
+
             throw new InvalidOperationException("Stripe payment has not been completed.");
+        }
         if (!string.Equals(ReadString(session, "currency"), "usd", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Stripe payment currency must be USD.");
 
@@ -441,6 +461,9 @@ public class PaymentService : IPaymentService
             throw new InvalidOperationException("Payment does not belong to the specified order.");
         if (!string.Equals(payment.StripeSessionId, completedSessionId, StringComparison.Ordinal))
             throw new InvalidOperationException("Stripe Session does not match the payment record.");
+        if (payment.StripePaymentIntentId != null &&
+            !string.Equals(payment.StripePaymentIntentId, paymentIntentId, StringComparison.Ordinal))
+            throw new InvalidOperationException("Stripe PaymentIntent does not match the payment record.");
 
         var order = await _orderRepository.GetByIdAsync(payment.OrderId)
             ?? throw new InvalidOperationException("Order associated with payment was not found.");
