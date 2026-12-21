@@ -42,7 +42,7 @@ export default function PrivacyPolicyPage() {
 
             <section>
               <h2 className="text-xl font-bold text-foreground">3. Payments and service providers</h2>
-              <p className="mt-3">Checkout may take you to Stripe or another payment provider. Payment information submitted there is handled under that provider’s privacy terms. We may share only the information needed with payment, hosting, delivery, customer-support and other service providers so they can perform services for us. We may also disclose information when required by law or to protect the rights and security of our customers and business.</p>
+              <p className="mt-3">Checkout may redirect you to PayPal or another payment provider. Payment information submitted there is handled under that provider’s privacy terms. We may share only the information needed with payment, hosting, delivery, customer-support and other service providers so they can perform services for us. We may also disclose information when required by law or to protect the rights and security of our customers and business.</p>
             </section>
 
             <section>
