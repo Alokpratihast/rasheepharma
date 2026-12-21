@@ -45,8 +45,8 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
     {
         Provider = "PayPal",
         ProviderEventId = eventId,
-        EventType = "checkout.session.completed",
-        ProviderResourceId = $"cs_test_{eventId}",
+        EventType = "PAYMENT.CAPTURE.COMPLETED",
+        ProviderResourceId = $"PAYPAL-ORDER-{eventId}",
         Payload = "{}",
         Status = "Pending",
         AttemptCount = 0,
