@@ -415,7 +415,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
             string.IsNullOrWhiteSpace(captureId))
             throw new InvalidOperationException("PayPal captured amount or status does not match the order.");
 
-        await _paymentCompletionService.CompleteAsync(payment, order, captureId);
+        await _paymentCompletionService.CompleteAsync(payment, order, "PayPal", captureId, cancellationToken: default);
     }
 
     private async Task<HttpResponseMessage> SendPayPalAsync(
