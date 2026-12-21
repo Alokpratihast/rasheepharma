@@ -6,6 +6,7 @@ on:
       - development
       - main
       - feature/b2b-order-approval-payment
+      - feature/payment-reliability-architecture
   pull_request:
     branches:
       - development
