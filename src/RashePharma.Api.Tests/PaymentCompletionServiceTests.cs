@@ -51,6 +51,31 @@ public sealed class PaymentCompletionServiceTests
         emailService.Verify(x => x.ProcessPendingNotificationsAsync(It.IsAny<int>()), Times.Never);
     }
 
+
+    [Fact]
+    public async Task CompleteAsync_WhenTwoCapturesRace_CreatesOrderHistoryAndInvoiceOnlyOnce()
+    {
+        var payment = new Payment { Id = 17, OrderId = 42, Status = "Pending", PaymentMethod = "PayPal" };
+        var order = new Order { Id = 42, Status = "Approved", OrderNumber = "RP-42" };
+        var (service, payments, orders, notifications, unitOfWork, emailService, _) = CreateService(false);
+        var completionWinner = 0;
+
+        payments.Setup(x => x.TryMarkCompletedAsync(
+                17, "PayPal", It.IsAny<string>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => Interlocked.CompareExchange(ref completionWinner, 1, 0) == 0);
+
+        await Task.WhenAll(
+            service.CompleteAsync(payment, order, "PayPal", "CAPTURE-A"),
+            service.CompleteAsync(payment, order, "PayPal", "CAPTURE-B"));
+
+        Assert.Equal(1, completionWinner);
+        orders.Verify(x => x.AddStatusHistoryAsync(It.IsAny<OrderStatusHistory>()), Times.Once);
+        notifications.Verify(x => x.AddAsync(It.Is<EmailNotification>(n =>
+            n.OrderId == 42 && n.Type == "OrderInvoice")), Times.Once);
+        unitOfWork.Verify(x => x.SaveChangesAsync(), Times.Once);
+        emailService.Verify(x => x.ProcessPendingNotificationsAsync(10), Times.Once);
+    }
+
     [Fact]
     public async Task CompleteAsync_WhenPaymentDoesNotBelongToOrder_ThrowsBeforeOpeningTransaction()
     {
