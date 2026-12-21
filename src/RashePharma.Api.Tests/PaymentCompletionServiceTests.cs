@@ -17,9 +17,9 @@ public sealed class PaymentCompletionServiceTests
         var order = new Order { Id = 42, Status = "Approved", OrderNumber = "RP-42" };
         var (service, payments, orders, notifications, unitOfWork, emailService, transaction) = CreateService(true);
 
-        await service.CompleteAsync(payment, order, "CAPTURE-1");
+        await service.CompleteAsync(payment, order, "PayPal", "CAPTURE-1");
 
-        payments.Verify(x => x.TryMarkCompletedAsync(17, "CAPTURE-1", It.IsAny<CancellationToken>()), Times.Once);
+        payments.Verify(x => x.TryMarkCompletedAsync(17, "PayPal", "CAPTURE-1", null, It.IsAny<CancellationToken>()), Times.Once);
         orders.Verify(x => x.UpdateAsync(order), Times.Once);
         orders.Verify(x => x.AddStatusHistoryAsync(It.Is<OrderStatusHistory>(h =>
             h.OrderId == 42 && h.Status == "Paid")), Times.Once);
@@ -41,7 +41,7 @@ public sealed class PaymentCompletionServiceTests
 
         await service.CompleteAsync(payment, order, "CAPTURE-1");
 
-        payments.Verify(x => x.TryMarkCompletedAsync(17, "CAPTURE-1", It.IsAny<CancellationToken>()), Times.Once);
+        payments.Verify(x => x.TryMarkCompletedAsync(17, "PayPal", "CAPTURE-1", null, It.IsAny<CancellationToken>()), Times.Once);
         orders.Verify(x => x.UpdateAsync(It.IsAny<Order>()), Times.Never);
         orders.Verify(x => x.AddStatusHistoryAsync(It.IsAny<OrderStatusHistory>()), Times.Never);
         notifications.Verify(x => x.AddAsync(It.IsAny<EmailNotification>()), Times.Never);
