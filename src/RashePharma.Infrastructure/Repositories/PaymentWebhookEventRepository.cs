@@ -115,21 +115,23 @@ public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventReposito
 
     public async Task<bool> RetryAsync(long id, string actor, CancellationToken ct = default)
     {
-        var item = await _db.PaymentWebhookEvents.SingleOrDefaultAsync(x => x.Id == id, ct);
-        if (item is null || item.Status is "Processed" or "Processing") return false;
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
 
-        item.Status = "Retry";
-        item.AttemptCount = 0;
-        item.NextAttemptAtUtc = DateTime.UtcNow;
-        item.ProcessingStartedAtUtc = null;
-        item.LeaseToken = null;
-        item.LastError = null;
-        item.ManualRetryCount++;
-        item.LastManualRetryBy = actor;
-        item.LastManualRetryAtUtc = DateTime.UtcNow;
+        var now = DateTime.UtcNow;
+        var affected = await _db.PaymentWebhookEvents
+            .Where(x => x.Id == id && x.Status != "Processed" && x.Status != "Processing")
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.Status, "Retry")
+                .SetProperty(x => x.AttemptCount, 0)
+                .SetProperty(x => x.NextAttemptAtUtc, now)
+                .SetProperty(x => x.ProcessingStartedAtUtc, (DateTime?)null)
+                .SetProperty(x => x.LeaseToken, (Guid?)null)
+                .SetProperty(x => x.LastError, (string?)null)
+                .SetProperty(x => x.ManualRetryCount, x => x.ManualRetryCount + 1)
+                .SetProperty(x => x.LastManualRetryBy, actor)
+                .SetProperty(x => x.LastManualRetryAtUtc, now), ct);
 
-        await _db.SaveChangesAsync(ct);
-        return true;
+        return affected == 1;
     }
 
     public async Task<IReadOnlyList<PaymentWebhookEvent>> GetRecentAsync(int take, string? status = null, CancellationToken ct = default)
