@@ -697,8 +697,7 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<IPaymentWebhookEventRepository, PaymentWebhookEventRepository>();
 builder.Services.AddScoped<IPaymentCompletionService, PaymentCompletionService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
-builder.Services.AddScoped<PayPalPaymentWebhookProcessor>();
-builder.Services.AddScoped<StripePaymentWebhookProcessor>();
+builder.Services.AddScoped<IPaymentProviderWebhookProcessor, PayPalPaymentWebhookProcessor>();
 builder.Services.AddScoped<IPaymentWebhookProcessor, CompositePaymentWebhookProcessor>();
 
 
