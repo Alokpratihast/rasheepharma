@@ -50,17 +50,63 @@ public async Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
         await Task.CompletedTask;
     }
 
-    public async Task<bool> TryMarkCompletedAsync(int paymentId, string captureId, CancellationToken cancellationToken = default)
+    public async Task<bool> TryMarkCompletedAsync(
+        int paymentId,
+        string paymentMethod,
+        string providerReferenceId,
+        string? providerCustomerId = null,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(paymentMethod);
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerReferenceId);
+
+        var now = DateTime.UtcNow;
+        var query = _context.Payments.Where(p =>
+            p.Id == paymentId &&
+            p.PaymentMethod == paymentMethod &&
+            (p.Status == "Pending" || p.Status == "Failed"));
+
+        if (string.Equals(paymentMethod, "PayPal", StringComparison.OrdinalIgnoreCase))
+        {
+            return await query.ExecuteUpdateAsync(setters => setters
+                .SetProperty(p => p.Status, "Completed")
+                .SetProperty(p => p.PayPalCaptureId, providerReferenceId)
+                .SetProperty(p => p.UpdatedAt, now), cancellationToken) == 1;
+        }
+
+        if (string.Equals(paymentMethod, "Stripe", StringComparison.OrdinalIgnoreCase))
+        {
+            return await query.ExecuteUpdateAsync(setters => setters
+                .SetProperty(p => p.Status, "Completed")
+                .SetProperty(p => p.StripePaymentIntentId, providerReferenceId)
+                .SetProperty(p => p.StripeCustomerId, providerCustomerId)
+                .SetProperty(p => p.UpdatedAt, now), cancellationToken) == 1;
+        }
+
+        throw new NotSupportedException($"Payment provider '{paymentMethod}' is not supported.");
+    }
+
+    public async Task<bool> TryUpdateStripeStatusAsync(
+        int paymentId,
+        string stripeSessionId,
+        string status,
+        string failureReason,
+        CancellationToken cancellationToken = default)
+    {
+        if (status is not ("Failed" or "Cancelled"))
+            throw new ArgumentOutOfRangeException(nameof(status));
+
         var now = DateTime.UtcNow;
         var affected = await _context.Payments
             .Where(p => p.Id == paymentId &&
-                        (p.Status == "Pending" || p.Status == "Failed"))
+                        p.PaymentMethod == "Stripe" &&
+                        p.StripeSessionId == stripeSessionId &&
+                        p.Status == "Pending")
             .ExecuteUpdateAsync(setters => setters
-                .SetProperty(p => p.Status, "Completed")
-                .SetProperty(p => p.PaymentMethod, "PayPal")
-                .SetProperty(p => p.PayPalCaptureId, captureId)
+                .SetProperty(p => p.Status, status)
+                .SetProperty(p => p.FailureReason, failureReason)
                 .SetProperty(p => p.UpdatedAt, now), cancellationToken);
+
         return affected == 1;
     }
 
