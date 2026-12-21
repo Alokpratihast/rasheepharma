@@ -79,6 +79,7 @@ public sealed class PayPalPaymentServiceReliabilityTests
     [InlineData("249.99", "USD", "RP-ORDER-1", "RP-ORDER-1")]
     [InlineData("250.00", "EUR", "RP-ORDER-1", "RP-ORDER-1")]
     [InlineData("250.00", "USD", "WRONG-ORDER", "RP-ORDER-1")]
+    [InlineData("250.00", "USD", "RP-ORDER-1", "WRONG-ORDER")]
     public async Task ProcessVerifiedWebhookAsync_MismatchedAmountCurrencyOrOrderReference_DoesNotComplete(
         string amount, string currency, string invoiceId, string referenceId)
     {
