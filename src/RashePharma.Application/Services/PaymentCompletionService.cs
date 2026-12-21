@@ -34,14 +34,19 @@ public sealed class PaymentCompletionService : IPaymentCompletionService
     public async Task CompleteAsync(
         Payment payment,
         Order order,
-        string providerCaptureId,
+        string paymentMethod,
+        string providerReferenceId,
+        string? providerCustomerId = null,
         CancellationToken cancellationToken = default)
     {
         if (payment.OrderId != order.Id)
             throw new InvalidOperationException("Payment does not belong to the supplied order.");
 
-        if (string.IsNullOrWhiteSpace(providerCaptureId))
-            throw new InvalidOperationException("Provider capture ID is required.");
+        if (string.IsNullOrWhiteSpace(paymentMethod))
+            throw new InvalidOperationException("Payment provider is required.");
+
+        if (string.IsNullOrWhiteSpace(providerReferenceId))
+            throw new InvalidOperationException("Provider transaction reference is required.");
 
         if (string.Equals(payment.Status, "Completed", StringComparison.OrdinalIgnoreCase))
             return;
@@ -52,7 +57,7 @@ public sealed class PaymentCompletionService : IPaymentCompletionService
             // The database compare-and-set is the concurrency boundary. Only the winner
             // creates order history and invoice notification in this transaction.
             var wonCompletion = await _paymentRepository.TryMarkCompletedAsync(
-                payment.Id, providerCaptureId, cancellationToken);
+                payment.Id, paymentMethod, providerReferenceId, providerCustomerId, cancellationToken);
 
             if (!wonCompletion)
             {
@@ -67,7 +72,7 @@ public sealed class PaymentCompletionService : IPaymentCompletionService
             {
                 OrderId = order.Id,
                 Status = "Paid",
-                Comment = "Payment completed successfully."
+                Comment = $"Payment completed successfully through {paymentMethod}."
             });
             await _emailNotificationRepository.AddAsync(new EmailNotification
             {
