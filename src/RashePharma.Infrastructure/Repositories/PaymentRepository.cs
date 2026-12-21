@@ -75,6 +75,20 @@ public async Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
                  payment.Status == "Cancelled"))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(payment => payment.Status, "Completed")
+                // Keep legacy provider columns populated for existing records while
+                // the generic transition remains a single provider-independent CAS.
+                .SetProperty(payment => payment.PayPalCaptureId,
+                    payment => payment.PaymentMethod == "PayPal"
+                        ? providerReferenceId
+                        : payment.PayPalCaptureId)
+                .SetProperty(payment => payment.StripePaymentIntentId,
+                    payment => payment.PaymentMethod == "Stripe"
+                        ? providerReferenceId
+                        : payment.StripePaymentIntentId)
+                .SetProperty(payment => payment.StripeCustomerId,
+                    payment => payment.PaymentMethod == "Stripe"
+                        ? providerCustomerId
+                        : payment.StripeCustomerId)
                 .SetProperty(payment => payment.UpdatedAt, now),
                 cancellationToken);
 
