@@ -60,36 +60,25 @@ public async Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
         ArgumentException.ThrowIfNullOrWhiteSpace(paymentMethod);
         ArgumentException.ThrowIfNullOrWhiteSpace(providerReferenceId);
 
+        // Provider-specific identifiers are persisted by the provider adapter/service.
+        // This repository operation owns only the provider-neutral state transition.
+        // The conditional update is the compare-and-set boundary: only one concurrent
+        // completion can transition a non-completed payment to Completed.
         var now = DateTime.UtcNow;
-        var query = _context.Payments.Where(p =>
-            p.Id == paymentId &&
-            p.PaymentMethod == paymentMethod);
 
-        if (string.Equals(paymentMethod, "PayPal", StringComparison.OrdinalIgnoreCase))
-        {
-            return await query
-                .Where(p => p.Status == "Pending" || p.Status == "Failed")
-                .ExecuteUpdateAsync(setters => setters
-                .SetProperty(p => p.Status, "Completed")
-                .SetProperty(p => p.PayPalCaptureId, providerReferenceId)
-                .SetProperty(p => p.UpdatedAt, now), cancellationToken) == 1;
-        }
+        var affected = await _context.Payments
+            .Where(payment =>
+                payment.Id == paymentId &&
+                payment.PaymentMethod == paymentMethod &&
+                (payment.Status == "Pending" ||
+                 payment.Status == "Failed" ||
+                 payment.Status == "Cancelled"))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(payment => payment.Status, "Completed")
+                .SetProperty(payment => payment.UpdatedAt, now),
+                cancellationToken);
 
-        if (string.Equals(paymentMethod, "Stripe", StringComparison.OrdinalIgnoreCase))
-        {
-            // A provider-confirmed success may arrive after an expired/failed
-            // notification was delivered out of order. The verified session ID
-            // and provider payment intent are checked by the service before CAS.
-            return await query
-                .Where(p => p.Status == "Pending" || p.Status == "Failed" || p.Status == "Cancelled")
-                .ExecuteUpdateAsync(setters => setters
-                .SetProperty(p => p.Status, "Completed")
-                .SetProperty(p => p.StripePaymentIntentId, providerReferenceId)
-                .SetProperty(p => p.StripeCustomerId, providerCustomerId)
-                .SetProperty(p => p.UpdatedAt, now), cancellationToken) == 1;
-        }
-
-        throw new NotSupportedException($"Payment provider '{paymentMethod}' is not supported.");
+        return affected == 1;
     }
 
     public async Task<bool> TryUpdateStripeStatusAsync(
