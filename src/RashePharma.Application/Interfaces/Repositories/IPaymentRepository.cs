@@ -17,5 +17,7 @@ public interface IPaymentRepository
 
     Task UpdateAsync(Payment payment);
 
-    Task<bool> TryMarkCompletedAsync(int paymentId, string captureId, CancellationToken cancellationToken = default);
+    Task<bool> TryMarkCompletedAsync(int paymentId, string paymentMethod, string providerReferenceId, string? providerCustomerId = null, CancellationToken cancellationToken = default);
+
+    Task<bool> TryUpdateStripeStatusAsync(int paymentId, string stripeSessionId, string status, string failureReason, CancellationToken cancellationToken = default);
 }
