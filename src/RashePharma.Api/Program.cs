@@ -671,6 +671,11 @@ builder.Services.AddScoped<
 
 builder.Services.AddHttpClient<IPayPalPaymentService, PayPalPaymentService>();
 
+// Provider-neutral checkout/capture registry. New gateways are added by
+// registering another IPaymentProvider implementation.
+builder.Services.AddScoped<IPaymentProvider, PayPalPaymentProvider>();
+builder.Services.AddScoped<IPaymentProviderResolver, PaymentProviderResolver>();
+
 builder.Services.AddScoped<
     IEnquiryService,
     EnquiryService>();
