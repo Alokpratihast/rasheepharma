@@ -60,7 +60,7 @@ public sealed class PaymentRepositoryConcurrencyIntegrationTests
     public async Task TryMarkCompletedAsync_WhenTwoRequestsRace_OnlyOneWinsAndPersistsCapture()
     {
         var suffix = Guid.NewGuid().ToString("N");
-        var role = new Role { Name = $"PaymentConcurrency-{suffix}" };
+        var role = new Role { Name = $"PayTest-{suffix[..12]}" };
         var user = new User
         {
             FirstName = "Payment",
@@ -133,8 +133,8 @@ public sealed class PaymentRepositoryConcurrencyIntegrationTests
 
             var results = await Task.WhenAll(first, second);
 
-            Assert.Single(results.Where(result => result));
-            Assert.Single(results.Where(result => !result));
+            Assert.Single(results, result => result);
+            Assert.Single(results, result => !result);
 
             await using var verificationContext = CreateContext();
             var persistedPayment = await verificationContext.Payments
@@ -186,7 +186,7 @@ public sealed class PaymentRepositoryConcurrencyIntegrationTests
     public async Task TryMarkCompletedAsync_WhenAlreadyCompleted_ReturnsFalseAndPreservesOriginalCapture()
     {
         var suffix = Guid.NewGuid().ToString("N");
-        var role = new Role { Name = $"PaymentDuplicate-{suffix}" };
+        var role = new Role { Name = $"PayTest-{suffix[..12]}" };
         var user = new User
         {
             FirstName = "Payment",
