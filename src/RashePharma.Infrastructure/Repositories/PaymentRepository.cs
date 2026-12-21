@@ -107,7 +107,7 @@ public async Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
             .Where(p => p.Id == paymentId &&
                         p.PaymentMethod == "Stripe" &&
                         p.StripeSessionId == stripeSessionId &&
-                        p.Status == "Pending")
+                        (p.Status == "Pending" || p.Status == "Failed"))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(p => p.Status, status)
                 .SetProperty(p => p.FailureReason, failureReason)
