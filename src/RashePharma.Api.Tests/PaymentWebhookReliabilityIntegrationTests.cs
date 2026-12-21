@@ -43,7 +43,7 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
 
     private static PaymentWebhookEvent NewEvent(string eventId) => new()
     {
-        Provider = "Stripe",
+        Provider = "PayPal",
         ProviderEventId = eventId,
         EventType = "checkout.session.completed",
         ProviderResourceId = $"cs_test_{eventId}",
@@ -77,7 +77,7 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
             await using var verifyContext = CreateContext();
             var rows = await verifyContext.PaymentWebhookEvents
                 .AsNoTracking()
-                .Where(x => x.Provider == "Stripe" && x.ProviderEventId == eventId)
+                .Where(x => x.Provider == "PayPal" && x.ProviderEventId == eventId)
                 .ToListAsync();
 
             Assert.Single(rows);
@@ -94,7 +94,7 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
             {
                 await using var cleanup = CreateContext();
                 await cleanup.PaymentWebhookEvents
-                    .Where(x => x.Provider == "Stripe" && x.ProviderEventId == eventId)
+                    .Where(x => x.Provider == "PayPal" && x.ProviderEventId == eventId)
                     .ExecuteDeleteAsync();
             }
         }
