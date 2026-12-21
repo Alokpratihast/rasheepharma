@@ -45,7 +45,7 @@ public sealed class PaymentCompletionReliabilityIntegrationTests
     }
 
     [Fact]
-    public async Task ConcurrentProviderCaptures_CommitPaymentOrderHistoryAndInvoiceExactlyOnce()
+    public async Task ConcurrentPayPalCaptures_CommitPaymentOrderHistoryAndInvoiceExactlyOnce()
     {
         var suffix = Guid.NewGuid().ToString("N");
         var role = new Role { Name = $"PaymentTestRole_{suffix}" };
