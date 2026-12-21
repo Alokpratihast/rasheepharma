@@ -17,7 +17,6 @@ using QuestPDF.Infrastructure;
 using RashePharma.Infrastructure.Workers;
 using System.Threading.RateLimiting;
 using RashePharma.Infrastructure;
-using Stripe;
 
 // =========================================================
 // Create application builder
@@ -75,29 +74,6 @@ if (builder.Environment.IsDevelopment())
         rootDirectory = rootDirectory.Parent;
     }
 }
-
-
-// =========================================================
-// Stripe configuration
-// =========================================================
-
-var stripeSecretKey = builder.Configuration["Stripe:SecretKey"]
-    ?? Environment.GetEnvironmentVariable("Stripe__SecretKey");
-
-if (string.IsNullOrWhiteSpace(stripeSecretKey) && builder.Environment.IsEnvironment("Testing"))
-    stripeSecretKey = "sk_test_isolated_host";
-
-if (!string.IsNullOrWhiteSpace(stripeSecretKey))
-{
-    builder.Configuration["Stripe:SecretKey"] = stripeSecretKey;
-    StripeConfiguration.ApiKey = stripeSecretKey;
-}
-
-var stripeWebhookSecret = builder.Configuration["Stripe:WebhookSecret"]
-    ?? Environment.GetEnvironmentVariable("Stripe__WebhookSecret");
-
-if (!string.IsNullOrWhiteSpace(stripeWebhookSecret))
-    builder.Configuration["Stripe:WebhookSecret"] = stripeWebhookSecret;
 
 
 // =========================================================
@@ -701,7 +677,6 @@ builder.Services.AddScoped<
 
 builder.Services.AddScoped<IPaymentWebhookEventRepository, PaymentWebhookEventRepository>();
 builder.Services.AddScoped<IPaymentCompletionService, PaymentCompletionService>();
-builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IPaymentProviderWebhookProcessor, PayPalPaymentWebhookProcessor>();
 builder.Services.AddScoped<IPaymentWebhookProcessor, CompositePaymentWebhookProcessor>();
 
