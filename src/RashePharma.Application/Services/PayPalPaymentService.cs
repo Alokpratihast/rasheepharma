@@ -390,7 +390,8 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
 
         var unit = units[0];
         if (!string.Equals(ReadString(unit, "custom_id"), payment.Id.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) ||
-            !string.Equals(ReadString(unit, "invoice_id"), order.OrderNumber, StringComparison.Ordinal))
+            !string.Equals(ReadString(unit, "invoice_id"), order.OrderNumber, StringComparison.Ordinal) ||
+            !string.Equals(ReadString(unit, "reference_id"), order.OrderNumber, StringComparison.Ordinal))
             throw new InvalidOperationException("PayPal payment does not match this order.");
 
         if (!unit.TryGetProperty("payments", out var payments) ||
