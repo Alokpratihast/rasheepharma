@@ -81,14 +81,6 @@ public async Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
                     payment => payment.PaymentMethod == "PayPal"
                         ? providerReferenceId
                         : payment.PayPalCaptureId)
-                .SetProperty(payment => payment.StripePaymentIntentId,
-                    payment => payment.PaymentMethod == "Stripe"
-                        ? providerReferenceId
-                        : payment.StripePaymentIntentId)
-                .SetProperty(payment => payment.StripeCustomerId,
-                    payment => payment.PaymentMethod == "Stripe"
-                        ? providerCustomerId
-                        : payment.StripeCustomerId)
                 .SetProperty(payment => payment.UpdatedAt, now),
                 cancellationToken);
 
