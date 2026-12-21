@@ -8,7 +8,6 @@ using RashePharma.Application.Interfaces;
 using RashePharma.Application.Interfaces.Repositories;
 using RashePharma.Application.Interfaces.Services;
 using RashePharma.Domain.Entities;
-using Stripe.Checkout;
 
 namespace RashePharma.Application.Services;
 
@@ -18,8 +17,8 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
     private readonly IConfiguration _configuration;
     private readonly IOrderRepository _orderRepository;
     private readonly IPaymentRepository _paymentRepository;
-    private readonly IEmailNotificationRepository _emailNotificationRepository;
-    private readonly IEmailNotificationService _emailNotificationService;
+    private readonly IPaymentWebhookEventRepository _paymentWebhookEventRepository;
+    private readonly IPaymentCompletionService _paymentCompletionService;
     private readonly IUnitOfWork _unitOfWork;
 
     public PayPalPaymentService(
@@ -27,16 +26,16 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         IConfiguration configuration,
         IOrderRepository orderRepository,
         IPaymentRepository paymentRepository,
-        IEmailNotificationRepository emailNotificationRepository,
-        IEmailNotificationService emailNotificationService,
+        IPaymentWebhookEventRepository paymentWebhookEventRepository,
+        IPaymentCompletionService paymentCompletionService,
         IUnitOfWork unitOfWork)
     {
         _httpClient = httpClient;
         _configuration = configuration;
         _orderRepository = orderRepository;
         _paymentRepository = paymentRepository;
-        _emailNotificationRepository = emailNotificationRepository;
-        _emailNotificationService = emailNotificationService;
+        _paymentWebhookEventRepository = paymentWebhookEventRepository;
+        _paymentCompletionService = paymentCompletionService;
         _unitOfWork = unitOfWork;
     }
 
@@ -48,9 +47,11 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         EnsureOrderPayable(order);
 
         var payment = await _paymentRepository.GetActiveCheckoutByOrderIdAsync(order.Id);
-        if (payment != null && string.Equals(payment.PaymentMethod, "Stripe", StringComparison.OrdinalIgnoreCase))
+        if (payment != null &&
+            !string.Equals(payment.PaymentMethod, "PayPal", StringComparison.OrdinalIgnoreCase))
         {
-            await ExpireLegacyStripeSessionAsync(payment);
+            // Do not call a retired provider. Preserve the historical payment row and
+            // close only its local active-checkout state before starting PayPal.
             payment.Status = "Cancelled";
             payment.FailureReason = "Replaced by PayPal checkout.";
             payment.UpdatedAt = DateTime.UtcNow;
@@ -281,11 +282,43 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
                 StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("PayPal webhook signature verification failed.");
 
-        var eventType = ReadString(eventDocument.RootElement, "event_type");
+        var root = eventDocument.RootElement;
+        var eventId = ReadString(root, "id");
+        var eventType = ReadString(root, "event_type");
+        if (string.IsNullOrWhiteSpace(eventId) || string.IsNullOrWhiteSpace(eventType))
+            throw new InvalidOperationException("PayPal webhook event ID or type is missing.");
+
+        string? resourceId = null;
+        if (root.TryGetProperty("resource", out var resource))
+        {
+            resourceId = ReadString(resource, "id");
+            if (resource.TryGetProperty("supplementary_data", out var supplementaryData) &&
+                supplementaryData.TryGetProperty("related_ids", out var relatedIds))
+                resourceId = ReadString(relatedIds, "order_id") ?? resourceId;
+        }
+
+        await _paymentWebhookEventRepository.EnqueueIfNewAsync(new PaymentWebhookEvent
+        {
+            Provider = "PayPal",
+            ProviderEventId = eventId,
+            EventType = eventType,
+            ProviderResourceId = resourceId,
+            Payload = json,
+            Status = "Pending",
+            ReceivedAtUtc = DateTime.UtcNow,
+            NextAttemptAtUtc = DateTime.UtcNow
+        });
+    }
+
+    public async Task ProcessVerifiedWebhookAsync(string json, CancellationToken cancellationToken = default)
+    {
+        using var eventDocument = JsonDocument.Parse(json);
+        var root = eventDocument.RootElement;
+        var eventType = ReadString(root, "event_type");
         if (!string.Equals(eventType, "PAYMENT.CAPTURE.COMPLETED", StringComparison.OrdinalIgnoreCase))
             return;
 
-        if (!eventDocument.RootElement.TryGetProperty("resource", out var resource) ||
+        if (!root.TryGetProperty("resource", out var resource) ||
             !resource.TryGetProperty("supplementary_data", out var supplementaryData) ||
             !supplementaryData.TryGetProperty("related_ids", out var relatedIds))
             throw new InvalidOperationException("PayPal capture webhook is missing its related order ID.");
@@ -296,9 +329,9 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
 
         var payment = await _paymentRepository.GetByPayPalOrderIdAsync(payPalOrderId);
         if (payment == null)
-            return; // Valid PayPal event, but it does not belong to this application.
+            return;
 
-        if (payment.Status == "Completed")
+        if (string.Equals(payment.Status, "Completed", StringComparison.OrdinalIgnoreCase))
             return;
 
         var order = payment.Order
@@ -307,35 +340,6 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         EnsureOrderPayable(order);
         using var providerOrder = await GetPayPalOrderAsync(payPalOrderId);
         await PersistCompletedPaymentAsync(payment, order, providerOrder.RootElement);
-    }
-
-    private async Task ExpireLegacyStripeSessionAsync(Payment payment)
-    {
-        if (string.IsNullOrWhiteSpace(payment.StripeSessionId))
-            return;
-
-        try
-        {
-            var stripeSessions = new SessionService();
-            var session = await stripeSessions.GetAsync(payment.StripeSessionId);
-            if (string.Equals(session.Status, "complete", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Stripe already completed payment for this order. Refresh the order before paying again.");
-
-            if (string.Equals(session.Status, "open", StringComparison.OrdinalIgnoreCase))
-            {
-                session = await stripeSessions.ExpireAsync(payment.StripeSessionId);
-                if (!string.Equals(session.Status, "expired", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("The prior Stripe checkout could not be closed. Try again after it expires.");
-            }
-        }
-        catch (InvalidOperationException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidOperationException("The prior Stripe checkout could not be verified or closed. Try again later.", ex);
-        }
     }
 
     private async Task<JsonDocument> GetPayPalOrderAsync(string payPalOrderId)
@@ -386,7 +390,8 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
 
         var unit = units[0];
         if (!string.Equals(ReadString(unit, "custom_id"), payment.Id.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) ||
-            !string.Equals(ReadString(unit, "invoice_id"), order.OrderNumber, StringComparison.Ordinal))
+            !string.Equals(ReadString(unit, "invoice_id"), order.OrderNumber, StringComparison.Ordinal) ||
+            !string.Equals(ReadString(unit, "reference_id"), order.OrderNumber, StringComparison.Ordinal))
             throw new InvalidOperationException("PayPal payment does not match this order.");
 
         if (!unit.TryGetProperty("payments", out var payments) ||
@@ -411,42 +416,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
             string.IsNullOrWhiteSpace(captureId))
             throw new InvalidOperationException("PayPal captured amount or status does not match the order.");
 
-        await using var transaction = await _unitOfWork.BeginTransactionAsync();
-        try
-        {
-            payment.Status = "Completed";
-            payment.PaymentMethod = "PayPal";
-            payment.PayPalCaptureId = captureId;
-            payment.UpdatedAt = DateTime.UtcNow;
-            await _paymentRepository.UpdateAsync(payment);
-
-            order.Status = "Paid";
-            order.UpdatedAt = DateTime.UtcNow;
-            await _orderRepository.UpdateAsync(order);
-            await _orderRepository.AddStatusHistoryAsync(new OrderStatusHistory
-            {
-                OrderId = order.Id,
-                Status = "Paid",
-                Comment = "Payment completed successfully through PayPal."
-            });
-            await _emailNotificationRepository.AddAsync(new EmailNotification
-            {
-                OrderId = order.Id,
-                Type = "OrderInvoice",
-                Status = "Pending",
-                AttemptCount = 0,
-                CreatedAt = DateTime.UtcNow
-            });
-            await _unitOfWork.SaveChangesAsync();
-            await transaction.CommitAsync();
-        }
-        catch
-        {
-            await transaction.RollbackAsync();
-            throw;
-        }
-
-        await _emailNotificationService.ProcessPendingNotificationsAsync(10);
+        await _paymentCompletionService.CompleteAsync(payment, order, "PayPal", captureId, cancellationToken: default);
     }
 
     private async Task<HttpResponseMessage> SendPayPalAsync(
@@ -456,8 +426,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         string? requestId = null)
     {
         // .env is loaded after WebApplication.CreateBuilder in Development, so
-        // IConfiguration may not contain these values. Fall back to the process
-        // environment, matching the existing Stripe configuration behavior.
+        // IConfiguration may not contain these values. Fall back to process environment.
         var clientId = _configuration["PayPal:ClientId"]
             ?? Environment.GetEnvironmentVariable("PayPal__ClientId");
         var clientSecret = _configuration["PayPal:ClientSecret"]

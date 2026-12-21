@@ -26,24 +26,6 @@ public class PaymentRepository : IPaymentRepository
             .FirstOrDefaultAsync(p => p.Id == id);
     }
 
-    public async Task<Payment?> GetByStripeSessionIdAsync(
-        string stripeSessionId)
-    {
-        return await _context.Payments
-            .Include(p => p.Order)
-            .FirstOrDefaultAsync(
-                p => p.StripeSessionId == stripeSessionId);
-    }
-
-    public async Task<Payment?> GetByStripePaymentIntentIdAsync(
-    string stripePaymentIntentId)
-{
-    return await _context.Payments
-        .Include(p => p.Order)
-        .FirstOrDefaultAsync(
-            p => p.StripePaymentIntentId == stripePaymentIntentId);
-}
-
     public async Task<Payment?> GetByPayPalOrderIdAsync(string payPalOrderId)
     {
         return await _context.Payments
@@ -66,6 +48,43 @@ public async Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
         _context.Payments.Update(payment);
 
         await Task.CompletedTask;
+    }
+
+    public async Task<bool> TryMarkCompletedAsync(
+        int paymentId,
+        string paymentMethod,
+        string providerReferenceId,
+        string? providerCustomerId = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(paymentMethod);
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerReferenceId);
+
+        // Provider-specific identifiers are persisted by the provider adapter/service.
+        // This repository operation owns only the provider-neutral state transition.
+        // The conditional update is the compare-and-set boundary: only one concurrent
+        // completion can transition a non-completed payment to Completed.
+        var now = DateTime.UtcNow;
+
+        var affected = await _context.Payments
+            .Where(payment =>
+                payment.Id == paymentId &&
+                payment.PaymentMethod == paymentMethod &&
+                (payment.Status == "Pending" ||
+                 payment.Status == "Failed" ||
+                 payment.Status == "Cancelled"))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(payment => payment.Status, "Completed")
+                // Keep legacy provider columns populated for existing records while
+                // the generic transition remains a single provider-independent CAS.
+                .SetProperty(payment => payment.PayPalCaptureId,
+                    payment => payment.PaymentMethod == "PayPal"
+                        ? providerReferenceId
+                        : payment.PayPalCaptureId)
+                .SetProperty(payment => payment.UpdatedAt, now),
+                cancellationToken);
+
+        return affected == 1;
     }
 
     public async Task<Payment?> GetActiveCheckoutByOrderIdAsync(

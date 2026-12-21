@@ -11,19 +11,20 @@ namespace RashePharma.Api.Controllers;
 [Authorize]
 public class PaymentsController : ControllerBase
 {
-    private readonly IPaymentService _paymentService;
     private readonly IPayPalPaymentService _payPalPaymentService;
+    private readonly IPaymentProviderResolver _paymentProviderResolver;
     private readonly ILogger<PaymentsController> _logger;
 
     public PaymentsController(
-        IPaymentService paymentService,
         IPayPalPaymentService payPalPaymentService,
+        IPaymentProviderResolver paymentProviderResolver,
         ILogger<PaymentsController> logger)
     {
-        _paymentService = paymentService;
         _payPalPaymentService = payPalPaymentService;
+        _paymentProviderResolver = paymentProviderResolver;
         _logger = logger;
     }
+
 
     [HttpPost("paypal/create-order")]
     public async Task<IActionResult> CreatePayPalOrder(
@@ -35,7 +36,9 @@ public class PaymentsController : ControllerBase
 
         try
         {
-            return Ok(await _payPalPaymentService.CreateOrderAsync(userId.Value, request.OrderId));
+            var provider = _paymentProviderResolver.GetRequired("PayPal");
+            return Ok(await provider.CreateCheckoutAsync(
+                new PaymentCheckoutRequest(userId.Value, request.OrderId)));
         }
         catch (UnauthorizedAccessException)
         {
@@ -60,7 +63,9 @@ public class PaymentsController : ControllerBase
 
         try
         {
-            return Ok(await _payPalPaymentService.CaptureOrderAsync(userId.Value, request.PayPalOrderId));
+            var provider = _paymentProviderResolver.GetRequired("PayPal");
+            return Ok(await provider.CaptureAsync(
+                new PaymentCaptureRequest(userId.Value, request.PayPalOrderId)));
         }
         catch (UnauthorizedAccessException)
         {
@@ -105,38 +110,6 @@ public class PaymentsController : ControllerBase
         }
     }
 
-    [AllowAnonymous]
-    [HttpPost("webhook")]
-    public async Task<IActionResult> StripeWebhook()
-    {
-        using var reader = new StreamReader(Request.Body);
-
-        var json = await reader.ReadToEndAsync();
-
-        var stripeSignature =
-            Request.Headers["Stripe-Signature"].FirstOrDefault();
-
-        if (string.IsNullOrWhiteSpace(stripeSignature))
-        {
-            return BadRequest("Missing Stripe-Signature header.");
-        }
-
-        try
-        {
-            await _paymentService.HandleWebhookAsync(
-                json,
-                stripeSignature);
-
-            return Ok();
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
-        }
-    }
 
     private static string? TryGetPayPalEventId(string json)
     {

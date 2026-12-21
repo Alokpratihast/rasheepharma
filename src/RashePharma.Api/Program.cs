@@ -15,7 +15,6 @@ using System.Text;
 using System.Net;
 using QuestPDF.Infrastructure;
 using RashePharma.Infrastructure.Workers;
-using Stripe;
 using System.Threading.RateLimiting;
 using RashePharma.Infrastructure;
 
@@ -76,32 +75,6 @@ if (builder.Environment.IsDevelopment())
     }
 }
 
-
-// =========================================================
-// Stripe
-// =========================================================
-
-var stripeSecretKey = builder.Configuration["Stripe:SecretKey"]
-    ?? Environment.GetEnvironmentVariable("Stripe__SecretKey");
-
-if (string.IsNullOrWhiteSpace(stripeSecretKey) && builder.Environment.IsEnvironment("Testing"))
-    stripeSecretKey = "sk_test_isolated_host";
-
-if (!string.IsNullOrWhiteSpace(stripeSecretKey))
-{
-    builder.Configuration["Stripe:SecretKey"] = stripeSecretKey;
-    StripeConfiguration.ApiKey = stripeSecretKey;
-}
-
-// Webhook Secret
-var stripeWebhookSecret =
-    Environment.GetEnvironmentVariable("Stripe__WebhookSecret");
-
-if (!string.IsNullOrWhiteSpace(stripeWebhookSecret))
-{
-    builder.Configuration["Stripe:WebhookSecret"] =
-        stripeWebhookSecret;
-}
 
 // =========================================================
 // Environment Variables
@@ -671,11 +644,13 @@ builder.Services.AddScoped<
     IOrderService,
     OrderService>();
 
-builder.Services.AddScoped<
-    IPaymentService,
-    PaymentService>();
 
 builder.Services.AddHttpClient<IPayPalPaymentService, PayPalPaymentService>();
+
+// Provider-neutral checkout/capture registry. New gateways are added by
+// registering another IPaymentProvider implementation.
+builder.Services.AddScoped<IPaymentProvider, PayPalPaymentProvider>();
+builder.Services.AddScoped<IPaymentProviderResolver, PaymentProviderResolver>();
 
 builder.Services.AddScoped<
     IEnquiryService,
@@ -699,13 +674,16 @@ builder.Services.AddScoped<
     IPaymentRepository,
     PaymentRepository>();
 
-builder.Services.AddScoped<
-    IStripeWebhookEventRepository,
-    StripeWebhookEventRepository>();
+
+builder.Services.AddScoped<IPaymentWebhookEventRepository, PaymentWebhookEventRepository>();
+builder.Services.AddScoped<IPaymentCompletionService, PaymentCompletionService>();
+builder.Services.AddScoped<IPaymentProviderWebhookProcessor, PayPalPaymentWebhookProcessor>();
+builder.Services.AddScoped<IPaymentWebhookProcessor, CompositePaymentWebhookProcessor>();
 
 
 if (!builder.Environment.IsEnvironment("Testing"))
 {
+    builder.Services.AddHostedService<PaymentWebhookWorker>();
     // RabbitMQ transports messages while SQL remains the durable outbox.
     builder.Services.AddRabbitMqTransport(builder.Configuration);
     builder.Services.AddBulkUploadDispatchers(builder.Configuration);

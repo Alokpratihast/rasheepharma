@@ -57,6 +57,9 @@ public class ApplicationDbContext : DbContext
     public DbSet<StripeWebhookEvent> StripeWebhookEvents
     => Set<StripeWebhookEvent>();
 
+    public DbSet<PaymentWebhookEvent> PaymentWebhookEvents
+    => Set<PaymentWebhookEvent>();
+
     public DbSet<EmailNotification> EmailNotifications
     => Set<EmailNotification>();
     public DbSet<Enquiry> Enquiries => Set<Enquiry>();
@@ -615,6 +618,20 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<StripeWebhookEvent>()
         .HasIndex(e => e.StripeEventId)
         .IsUnique();
+
+        modelBuilder.Entity<PaymentWebhookEvent>(entity =>
+        {
+            entity.Property(e => e.Provider).HasMaxLength(32).IsRequired();
+            entity.Property(e => e.ProviderEventId).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.EventType).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.ProviderResourceId).HasMaxLength(200);
+            entity.Property(e => e.Status).HasMaxLength(24).IsRequired();
+            entity.Property(e => e.LastError).HasMaxLength(2000);
+            entity.Property(e => e.CorrelationId).HasMaxLength(100);
+            entity.Property(e => e.LastManualRetryBy).HasMaxLength(256);
+            entity.HasIndex(e => new { e.Provider, e.ProviderEventId }).IsUnique();
+            entity.HasIndex(e => new { e.Status, e.NextAttemptAtUtc, e.ReceivedAtUtc });
+        });
 
         // =====================================================
         // Decimal Precision
