@@ -246,4 +246,76 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
         }
     }
 
+    [Fact]
+    public async Task MarkFailedAsync_NonTerminalFailure_IsRetryableAndCanBeReclaimed()
+    {
+        var eventId = $"evt_{Guid.NewGuid():N}";
+        long rowId = 0;
+
+        try
+        {
+            await using (var seed = CreateContext())
+            {
+                var item = NewEvent(eventId);
+                seed.PaymentWebhookEvents.Add(item);
+                await seed.SaveChangesAsync();
+                rowId = item.Id;
+            }
+
+            Guid firstLease;
+            await using (var worker = CreateContext())
+            {
+                var claimed = Assert.Single(
+                    await new PaymentWebhookEventRepository(worker).ClaimBatchAsync(1));
+                firstLease = Assert.IsType<Guid>(claimed.LeaseToken);
+            }
+
+            await using (var failingWorker = CreateContext())
+            {
+                var repository = new PaymentWebhookEventRepository(failingWorker);
+                Assert.True(await repository.MarkFailedAsync(
+                    rowId,
+                    firstLease,
+                    "Simulated transient provider/database failure",
+                    DateTime.UtcNow.AddMinutes(5),
+                    terminal: false));
+            }
+
+            await using (var verifyRetry = CreateContext())
+            {
+                var persisted = await verifyRetry.PaymentWebhookEvents.AsNoTracking()
+                    .SingleAsync(x => x.Id == rowId);
+                Assert.Equal("Retry", persisted.Status);
+                Assert.Equal(1, persisted.AttemptCount);
+                Assert.Null(persisted.LeaseToken);
+                Assert.Contains("transient", persisted.LastError);
+            }
+
+            await using (var makeDue = CreateContext())
+            {
+                await makeDue.PaymentWebhookEvents
+                    .Where(x => x.Id == rowId)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.NextAttemptAtUtc, DateTime.UtcNow.AddSeconds(-1)));
+            }
+
+            await using (var recoveredWorker = CreateContext())
+            {
+                var reclaimed = Assert.Single(
+                    await new PaymentWebhookEventRepository(recoveredWorker).ClaimBatchAsync(1));
+                Assert.Equal(rowId, reclaimed.Id);
+                Assert.Equal(2, reclaimed.AttemptCount);
+                Assert.NotEqual(firstLease, reclaimed.LeaseToken);
+            }
+        }
+        finally
+        {
+            if (rowId > 0)
+            {
+                await using var cleanup = CreateContext();
+                await cleanup.PaymentWebhookEvents.Where(x => x.Id == rowId).ExecuteDeleteAsync();
+            }
+        }
+    }
+
 }
