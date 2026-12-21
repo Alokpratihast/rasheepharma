@@ -8,7 +8,8 @@ namespace RashePharma.Infrastructure.Repositories;
 
 /// <summary>
 /// SQL Server-backed webhook inbox. Claims are protected by row locks so multiple
-/// API instances cannot process the same event concurrently.
+/// API instances cannot process the same event concurrently. Lease tokens fence
+/// workers whose leases have expired and subsequently been reclaimed.
 /// </summary>
 public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventRepository
 {
@@ -36,8 +37,10 @@ public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventReposito
     public async Task<IReadOnlyList<PaymentWebhookEvent>> ClaimBatchAsync(int batchSize, CancellationToken ct = default)
     {
         if (batchSize is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(batchSize));
+
         var now = DateTime.UtcNow;
         var stale = now - LeaseTimeout;
+
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         var items = await _db.PaymentWebhookEvents
             .FromSqlInterpolated($"""
@@ -56,31 +59,55 @@ public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventReposito
             item.AttemptCount++;
             item.LastAttemptAtUtc = now;
             item.ProcessingStartedAtUtc = now;
+            item.LeaseToken = Guid.NewGuid();
             item.LastError = null;
         }
+
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return items;
     }
 
-    public async Task MarkProcessedAsync(long id, CancellationToken ct = default)
+    public async Task<bool> MarkProcessedAsync(long id, Guid leaseToken, CancellationToken ct = default)
     {
-        var item = await _db.PaymentWebhookEvents.SingleAsync(x => x.Id == id, ct);
-        item.Status = "Processed";
-        item.ProcessedAtUtc = DateTime.UtcNow;
-        item.ProcessingStartedAtUtc = null;
-        item.LastError = null;
-        await _db.SaveChangesAsync(ct);
+        var now = DateTime.UtcNow;
+        var affected = await _db.PaymentWebhookEvents
+            .Where(x => x.Id == id &&
+                        x.Status == "Processing" &&
+                        x.LeaseToken == leaseToken)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.Status, "Processed")
+                .SetProperty(x => x.ProcessedAtUtc, now)
+                .SetProperty(x => x.ProcessingStartedAtUtc, (DateTime?)null)
+                .SetProperty(x => x.LeaseToken, (Guid?)null)
+                .SetProperty(x => x.LastError, (string?)null), ct);
+
+        return affected == 1;
     }
 
-    public async Task MarkFailedAsync(long id, string error, DateTime nextAttemptAtUtc, bool terminal, CancellationToken ct = default)
+    public async Task<bool> MarkFailedAsync(
+        long id,
+        Guid leaseToken,
+        string error,
+        DateTime nextAttemptAtUtc,
+        bool terminal,
+        CancellationToken ct = default)
     {
-        var item = await _db.PaymentWebhookEvents.SingleAsync(x => x.Id == id, ct);
-        item.Status = terminal || item.AttemptCount >= MaxAttempts ? "DeadLetter" : "Retry";
-        item.NextAttemptAtUtc = nextAttemptAtUtc;
-        item.ProcessingStartedAtUtc = null;
-        item.LastError = error.Length <= 2000 ? error : error[..2000];
-        await _db.SaveChangesAsync(ct);
+        ArgumentNullException.ThrowIfNull(error);
+
+        var boundedError = error.Length <= 2000 ? error : error[..2000];
+        var affected = await _db.PaymentWebhookEvents
+            .Where(x => x.Id == id &&
+                        x.Status == "Processing" &&
+                        x.LeaseToken == leaseToken)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.Status, terminal ? "DeadLetter" : "Retry")
+                .SetProperty(x => x.NextAttemptAtUtc, nextAttemptAtUtc)
+                .SetProperty(x => x.ProcessingStartedAtUtc, (DateTime?)null)
+                .SetProperty(x => x.LeaseToken, (Guid?)null)
+                .SetProperty(x => x.LastError, boundedError), ct);
+
+        return affected == 1;
     }
 
     public Task<PaymentWebhookEvent?> GetByIdAsync(long id, CancellationToken ct = default) =>
@@ -90,14 +117,17 @@ public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventReposito
     {
         var item = await _db.PaymentWebhookEvents.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (item is null || item.Status is "Processed" or "Processing") return false;
+
         item.Status = "Retry";
         item.AttemptCount = 0;
         item.NextAttemptAtUtc = DateTime.UtcNow;
         item.ProcessingStartedAtUtc = null;
+        item.LeaseToken = null;
         item.LastError = null;
         item.ManualRetryCount++;
         item.LastManualRetryBy = actor;
         item.LastManualRetryAtUtc = DateTime.UtcNow;
+
         await _db.SaveChangesAsync(ct);
         return true;
     }
@@ -105,9 +135,11 @@ public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventReposito
     public async Task<IReadOnlyList<PaymentWebhookEvent>> GetRecentAsync(int take, string? status = null, CancellationToken ct = default)
     {
         if (take is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(take));
+
         var query = _db.PaymentWebhookEvents.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(status))
             query = query.Where(x => x.Status == status);
+
         return await query.OrderByDescending(x => x.ReceivedAtUtc).Take(take).ToListAsync(ct);
     }
 

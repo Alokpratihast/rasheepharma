@@ -1469,6 +1469,7 @@ namespace RashePharma.Infrastructure.Migrations
                     b.Property<DateTime>("ReceivedAtUtc").HasColumnType("datetime2");
                     b.Property<DateTime?>("ProcessedAtUtc").HasColumnType("datetime2");
                     b.Property<DateTime?>("ProcessingStartedAtUtc").HasColumnType("datetime2");
+                    b.Property<Guid?>("LeaseToken").HasColumnType("uniqueidentifier");
                     b.Property<string>("Status").IsRequired().HasMaxLength(24).HasColumnType("nvarchar(24)");
                     b.HasKey("Id");
                     b.HasIndex("Provider", "ProviderEventId").IsUnique();

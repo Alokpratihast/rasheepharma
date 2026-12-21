@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using RashePharma.Application.DTOs.Payments;
 using RashePharma.Application.Interfaces.Services;
 using System.Security.Claims;
 

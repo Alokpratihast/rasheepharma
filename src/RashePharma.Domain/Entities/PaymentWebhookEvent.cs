@@ -17,6 +17,13 @@ public sealed class PaymentWebhookEvent
     public DateTime ReceivedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime NextAttemptAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? ProcessingStartedAtUtc { get; set; }
+
+    /// <summary>
+    /// Fencing token for the current processing lease. A worker may update the event
+    /// only while this token remains current in the database.
+    /// </summary>
+    public Guid? LeaseToken { get; set; }
+
     public DateTime? ProcessedAtUtc { get; set; }
     public DateTime? LastAttemptAtUtc { get; set; }
     public string? LastError { get; set; }
