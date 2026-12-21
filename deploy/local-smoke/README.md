@@ -33,12 +33,12 @@ if (-not (Test-Path deploy/local-smoke/.env)) { Copy-Item deploy/local-smoke/.en
 powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\setup-local-smoke-env.ps1
 ```
 
-The helper preserves non-placeholder values in an existing `.env`, generates a JWT key and RabbitMQ password if they are still placeholders, and prompts in a masked Windows dialog for the SQL password. It updates only placeholder SQL credentials and generated secrets, keeps the existing upload path and local URLs, and never prints secret values. `.env` is necessarily plaintext for Compose; it is ignored by Git. The SQL password may contain semicolons; the helper quotes it in the connection string. Keep all these values local. The example Stripe value is only a startup placeholder; the smoke test does not make Stripe requests.
+The helper preserves non-placeholder values in an existing `.env`, generates a JWT key and RabbitMQ password if they are still placeholders, and prompts in a masked Windows dialog for the SQL password. It updates only placeholder SQL credentials and generated secrets, keeps the existing upload path and local URLs, and never prints secret values. `.env` is necessarily plaintext for Compose; it is ignored by Git. The SQL password may contain semicolons; the helper quotes it in the connection string. Keep all these values local. The smoke test does not initiate payment-provider requests.
 
 Required environment settings are:
 
 - `ConnectionStrings__DefaultConnection`: SQL Express connection string targeting `RashePharmaDb_LocalSmokeTests` at `host.docker.internal,<fixed-port>` using SQL authentication for `rasheepharma_smoke`.
-- `JWT__KEY`, `Stripe__SecretKey`: API startup requirements; use a local-only JWT secret and the non-functional Stripe placeholder from the example.
+- `JWT__KEY`: API startup requirement; use a local-only JWT secret.
 - `RabbitMQ__VirtualHost`, `RabbitMQ__Username`, `RabbitMQ__Password`, `RabbitMQ__BulkUploadQueueName`, `RabbitMQ__DeadLetterExchangeName`, `RabbitMQ__DeadLetterQueueName`: dedicated local RabbitMQ namespace and credentials. The vhost must be `/local-smoke`; queues/exchange must begin `rasheepharma-local-smoke`.
 - `Frontend__BaseUrl`, `Cors__AllowedOrigins__0`, `NEXT_PUBLIC_API_BASE_URL`: keep the example localhost URLs.
 - `LOCAL_SMOKE_UPLOADS_PATH`: an absolute Windows directory outside the repository and separate from any project or staging files. Example: `C:/rasheepharma-local-smoke/uploads`.
