@@ -1,0 +1,206 @@
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore;
+using RashePharma.Domain.Entities;
+using RashePharma.Infrastructure.Data;
+using RashePharma.Infrastructure.Repositories;
+using Xunit;
+
+namespace RashePharma.Api.Tests;
+
+[Collection("Database integration")]
+public sealed class PaymentWebhookReliabilityIntegrationTests
+{
+    private const string RequiredDatabase = "RashePharmaDb_IntegrationTests";
+
+    private static string GetConnectionString()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException(
+                "Set ConnectionStrings__DefaultConnection before running SQL Server integration tests.");
+
+        var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
+        var database = builder.ContainsKey("Database")
+            ? builder["Database"]?.ToString()
+            : builder.ContainsKey("Initial Catalog")
+                ? builder["Initial Catalog"]?.ToString()
+                : null;
+
+        if (!string.Equals(database, RequiredDatabase, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Payment webhook integration tests may run only against {RequiredDatabase}. Current database: {database}");
+
+        return connectionString;
+    }
+
+    private static ApplicationDbContext CreateContext()
+    {
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlServer(GetConnectionString())
+            .Options;
+        return new ApplicationDbContext(options);
+    }
+
+    private static PaymentWebhookEvent NewEvent(string eventId) => new()
+    {
+        Provider = "Stripe",
+        ProviderEventId = eventId,
+        EventType = "checkout.session.completed",
+        ProviderResourceId = $"cs_test_{eventId}",
+        Payload = "{}",
+        Status = "Pending",
+        AttemptCount = 0,
+        ReceivedAtUtc = DateTime.UtcNow,
+        NextAttemptAtUtc = DateTime.UtcNow
+    };
+
+    [Fact]
+    public async Task EnqueueIfNewAsync_DuplicateProviderEvent_IsStoredOnlyOnce()
+    {
+        var eventId = $"evt_{Guid.NewGuid():N}";
+        long rowId = 0;
+
+        try
+        {
+            await using (var firstContext = CreateContext())
+            {
+                var repository = new PaymentWebhookEventRepository(firstContext);
+                Assert.True(await repository.EnqueueIfNewAsync(NewEvent(eventId)));
+            }
+
+            await using (var duplicateContext = CreateContext())
+            {
+                var repository = new PaymentWebhookEventRepository(duplicateContext);
+                Assert.False(await repository.EnqueueIfNewAsync(NewEvent(eventId)));
+            }
+
+            await using var verifyContext = CreateContext();
+            var rows = await verifyContext.PaymentWebhookEvents
+                .AsNoTracking()
+                .Where(x => x.Provider == "Stripe" && x.ProviderEventId == eventId)
+                .ToListAsync();
+
+            Assert.Single(rows);
+            rowId = rows[0].Id;
+        }
+        finally
+        {
+            if (rowId > 0)
+            {
+                await using var cleanup = CreateContext();
+                await cleanup.PaymentWebhookEvents.Where(x => x.Id == rowId).ExecuteDeleteAsync();
+            }
+            else
+            {
+                await using var cleanup = CreateContext();
+                await cleanup.PaymentWebhookEvents
+                    .Where(x => x.Provider == "Stripe" && x.ProviderEventId == eventId)
+                    .ExecuteDeleteAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ClaimBatchAsync_TwoWorkersRace_OnlyOneClaimsTheEvent()
+    {
+        var eventId = $"evt_{Guid.NewGuid():N}";
+        long rowId = 0;
+
+        try
+        {
+            await using (var seed = CreateContext())
+            {
+                var item = NewEvent(eventId);
+                seed.PaymentWebhookEvents.Add(item);
+                await seed.SaveChangesAsync();
+                rowId = item.Id;
+            }
+
+            async Task<IReadOnlyList<PaymentWebhookEvent>> ClaimAsync()
+            {
+                await using var context = CreateContext();
+                return await new PaymentWebhookEventRepository(context).ClaimBatchAsync(1);
+            }
+
+            var claims = await Task.WhenAll(ClaimAsync(), ClaimAsync());
+
+            Assert.Equal(1, claims.Sum(x => x.Count));
+            var claimed = Assert.Single(claims.SelectMany(x => x));
+            Assert.Equal("Processing", claimed.Status);
+            Assert.NotNull(claimed.LeaseToken);
+            Assert.Equal(1, claimed.AttemptCount);
+        }
+        finally
+        {
+            if (rowId > 0)
+            {
+                await using var cleanup = CreateContext();
+                await cleanup.PaymentWebhookEvents.Where(x => x.Id == rowId).ExecuteDeleteAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ClaimBatchAsync_ReclaimsExpiredLease_AndRejectsStaleWorkerCompletion()
+    {
+        var eventId = $"evt_{Guid.NewGuid():N}";
+        long rowId = 0;
+
+        try
+        {
+            await using (var seed = CreateContext())
+            {
+                var item = NewEvent(eventId);
+                seed.PaymentWebhookEvents.Add(item);
+                await seed.SaveChangesAsync();
+                rowId = item.Id;
+            }
+
+            Guid firstLease;
+            await using (var firstWorker = CreateContext())
+            {
+                var claimed = Assert.Single(
+                    await new PaymentWebhookEventRepository(firstWorker).ClaimBatchAsync(1));
+                firstLease = Assert.IsType<Guid>(claimed.LeaseToken);
+            }
+
+            await using (var expireLease = CreateContext())
+            {
+                await expireLease.PaymentWebhookEvents
+                    .Where(x => x.Id == rowId)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.ProcessingStartedAtUtc, DateTime.UtcNow.AddMinutes(-10)));
+            }
+
+            Guid secondLease;
+            await using (var secondWorker = CreateContext())
+            {
+                var claimed = Assert.Single(
+                    await new PaymentWebhookEventRepository(secondWorker).ClaimBatchAsync(1));
+                secondLease = Assert.IsType<Guid>(claimed.LeaseToken);
+            }
+
+            Assert.NotEqual(firstLease, secondLease);
+
+            await using (var staleWorker = CreateContext())
+            {
+                var repository = new PaymentWebhookEventRepository(staleWorker);
+                Assert.False(await repository.MarkProcessedAsync(rowId, firstLease));
+            }
+
+            await using (var currentWorker = CreateContext())
+            {
+                var repository = new PaymentWebhookEventRepository(currentWorker);
+                Assert.True(await repository.MarkProcessedAsync(rowId, secondLease));
+            }
+        }
+        finally
+        {
+            if (rowId > 0)
+            {
+                await using var cleanup = CreateContext();
+                await cleanup.PaymentWebhookEvents.Where(x => x.Id == rowId).ExecuteDeleteAsync();
+            }
+        }
+    }
+}
