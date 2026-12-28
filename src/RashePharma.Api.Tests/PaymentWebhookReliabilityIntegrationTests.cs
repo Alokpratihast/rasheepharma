@@ -101,6 +101,54 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
     }
 
     [Fact]
+    public async Task EnqueueIfNewAsync_ConcurrentDuplicateDeliveries_CreateOnlyOneInboxRow()
+    {
+        var eventId = $"evt_{Guid.NewGuid():N}";
+        long rowId = 0;
+
+        try
+        {
+            async Task<bool> EnqueueAsync()
+            {
+                await using var context = CreateContext();
+                var repository = new PaymentWebhookEventRepository(context);
+                return await repository.EnqueueIfNewAsync(NewEvent(eventId));
+            }
+
+            var results = await Task.WhenAll(EnqueueAsync(), EnqueueAsync());
+
+            Assert.Single(results.Where(inserted => inserted));
+            Assert.Single(results.Where(inserted => !inserted));
+
+            await using var verifyContext = CreateContext();
+            var rows = await verifyContext.PaymentWebhookEvents
+                .AsNoTracking()
+                .Where(x => x.Provider == "PayPal" && x.ProviderEventId == eventId)
+                .ToListAsync();
+
+            var persisted = Assert.Single(rows);
+            Assert.Equal("Pending", persisted.Status);
+            rowId = persisted.Id;
+        }
+        finally
+        {
+            await using var cleanup = CreateContext();
+            if (rowId > 0)
+            {
+                await cleanup.PaymentWebhookEvents
+                    .Where(x => x.Id == rowId)
+                    .ExecuteDeleteAsync();
+            }
+            else
+            {
+                await cleanup.PaymentWebhookEvents
+                    .Where(x => x.Provider == "PayPal" && x.ProviderEventId == eventId)
+                    .ExecuteDeleteAsync();
+            }
+        }
+    }
+
+    [Fact]
     public async Task ClaimBatchAsync_TwoWorkersRace_OnlyOneClaimsTheEvent()
     {
         var eventId = $"evt_{Guid.NewGuid():N}";
