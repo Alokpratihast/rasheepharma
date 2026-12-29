@@ -20,7 +20,7 @@ public sealed class PaymentCompletionServiceTests
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => service.CompleteAsync(payment, order, "PayPal", "CAPTURE-OLD"));
 
-        Assert.Contains("cancelled payment attempt", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("cancelled payment attempt", exception.Message.ToLowerInvariant());
         payments.Verify(x => x.TryMarkCompletedAsync(
             It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         orders.Verify(x => x.UpdateAsync(It.IsAny<Order>()), Times.Never);
