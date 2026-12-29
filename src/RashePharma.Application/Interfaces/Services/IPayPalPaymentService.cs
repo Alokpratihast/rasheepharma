@@ -4,7 +4,7 @@ public interface IPayPalPaymentService
 {
     Task<PayPalCheckoutResult> CreateOrderAsync(int userId, int orderId);
     Task<PayPalCaptureResult> CaptureOrderAsync(int userId, string payPalOrderId);
-    Task HandleWebhookAsync(string json, IReadOnlyDictionary<string, string> headers);
+    Task HandleWebhookAsync(string json, IReadOnlyDictionary<string, string> headers, CancellationToken cancellationToken = default);
     Task ProcessVerifiedWebhookAsync(string json, CancellationToken cancellationToken = default);
 }
 
