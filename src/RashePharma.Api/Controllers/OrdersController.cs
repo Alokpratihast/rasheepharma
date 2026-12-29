@@ -136,13 +136,36 @@ public async Task<ActionResult<OrderDetailsDto>> GetAdminOrderById(int id)
     // =========================================================
 
     [HttpPost]
-    [Obsolete("Orders are created only after an administrator approves a B2B enquiry.")]
-    public IActionResult Create()
+    public async Task<ActionResult<OrderDetailsDto>> Create(
+        [FromBody] CreateOrderDto dto,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey)
     {
-        return Conflict(new
+        var userId = GetCurrentUserId();
+        if (userId == null)
+            return Unauthorized();
+
+        if (string.IsNullOrWhiteSpace(idempotencyKey) ||
+            idempotencyKey.Length > 128 ||
+            idempotencyKey.Any(character => char.IsControl(character) || char.IsWhiteSpace(character)))
         {
-            message = "Direct checkout orders are disabled. Submit an enquiry; an order is created after admin approval."
-        });
+            return BadRequest(new
+            {
+                message = "A valid Idempotency-Key header (1-128 non-whitespace characters) is required."
+            });
+        }
+
+        try
+        {
+            var order = await _orderService.CreateAsync(
+                userId.Value,
+                dto,
+                idempotencyKey.Trim());
+            return Ok(order);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
 
