@@ -239,7 +239,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         return new PayPalCaptureResult(order.OrderNumber, "Paid");
     }
 
-    public async Task HandleWebhookAsync(string json, IReadOnlyDictionary<string, string> headers)
+    public async Task HandleWebhookAsync(string json, IReadOnlyDictionary<string, string> headers, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(json))
             throw new InvalidOperationException("PayPal webhook payload is empty.");
@@ -272,9 +272,11 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         using var verificationResponse = await SendPayPalAsync(
             HttpMethod.Post,
             "/v1/notifications/verify-webhook-signature",
-            verificationRequest);
+            verificationRequest,
+            cancellationToken: cancellationToken);
         using var verificationDocument = await JsonDocument.ParseAsync(
-            await verificationResponse.Content.ReadAsStreamAsync());
+            await verificationResponse.Content.ReadAsStreamAsync(cancellationToken),
+            cancellationToken: cancellationToken);
 
         if (!string.Equals(
                 ReadString(verificationDocument.RootElement, "verification_status"),
@@ -312,6 +314,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
 
     public async Task ProcessVerifiedWebhookAsync(string json, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using var eventDocument = JsonDocument.Parse(json);
         var root = eventDocument.RootElement;
         var eventType = ReadString(root, "event_type");
@@ -332,22 +335,28 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
             return;
 
         if (string.Equals(payment.Status, "Completed", StringComparison.OrdinalIgnoreCase))
+        {
+            // Payment state is already committed. Retry any durable pending invoice notification
+            // without re-running payment completion or creating duplicate order side effects.
+            await _paymentCompletionService.ProcessPendingNotificationsAsync(cancellationToken);
             return;
+        }
 
         var order = payment.Order
             ?? throw new InvalidOperationException("Order associated with this PayPal payment was not found.");
 
         EnsureOrderPayable(order);
-        using var providerOrder = await GetPayPalOrderAsync(payPalOrderId);
-        await PersistCompletedPaymentAsync(payment, order, providerOrder.RootElement);
+        using var providerOrder = await GetPayPalOrderAsync(payPalOrderId, cancellationToken);
+        await PersistCompletedPaymentAsync(payment, order, providerOrder.RootElement, cancellationToken);
     }
 
-    private async Task<JsonDocument> GetPayPalOrderAsync(string payPalOrderId)
+    private async Task<JsonDocument> GetPayPalOrderAsync(string payPalOrderId, CancellationToken cancellationToken = default)
     {
         using var response = await SendPayPalAsync(
             HttpMethod.Get,
-            $"/v2/checkout/orders/{Uri.EscapeDataString(payPalOrderId)}");
-        return await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+            $"/v2/checkout/orders/{Uri.EscapeDataString(payPalOrderId)}",
+            cancellationToken: cancellationToken);
+        return await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
     }
 
     private async Task<JsonDocument> CaptureAtPayPalAsync(Payment payment)
@@ -377,7 +386,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         }
     }
 
-    private async Task PersistCompletedPaymentAsync(Payment payment, Order order, JsonElement providerOrder)
+    private async Task PersistCompletedPaymentAsync(Payment payment, Order order, JsonElement providerOrder, CancellationToken cancellationToken = default)
     {
         if (string.Equals(payment.Status, "Completed", StringComparison.OrdinalIgnoreCase))
             return;
@@ -417,14 +426,15 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
             string.IsNullOrWhiteSpace(captureId))
             throw new InvalidOperationException("PayPal captured amount, currency, or status does not match the order.");
 
-        await _paymentCompletionService.CompleteAsync(payment, order, "PayPal", captureId, cancellationToken: default);
+        await _paymentCompletionService.CompleteAsync(payment, order, "PayPal", captureId, cancellationToken: cancellationToken);
     }
 
     private async Task<HttpResponseMessage> SendPayPalAsync(
         HttpMethod method,
         string path,
         object? body = null,
-        string? requestId = null)
+        string? requestId = null,
+        CancellationToken cancellationToken = default)
     {
         // .env is loaded after WebApplication.CreateBuilder in Development, so
         // IConfiguration may not contain these values. Fall back to process environment.
@@ -435,7 +445,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
             throw new InvalidOperationException("PayPal credentials are not configured on the API server.");
 
-        var accessToken = await GetAccessTokenAsync(clientId, clientSecret);
+        var accessToken = await GetAccessTokenAsync(clientId, clientSecret, cancellationToken);
         using var request = new HttpRequestMessage(method, $"{GetApiBaseUrl()}{path}");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -447,7 +457,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         HttpResponseMessage response;
         try
         {
-            response = await _httpClient.SendAsync(request);
+            response = await _httpClient.SendAsync(request, cancellationToken);
         }
         catch (HttpRequestException ex)
         {
@@ -476,7 +486,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         return response;
     }
 
-    private async Task<string> GetAccessTokenAsync(string clientId, string clientSecret)
+    private async Task<string> GetAccessTokenAsync(string clientId, string clientSecret, CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{GetApiBaseUrl()}/v1/oauth2/token");
         var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{clientId}:{clientSecret}"));
@@ -489,7 +499,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         HttpResponseMessage response;
         try
         {
-            response = await _httpClient.SendAsync(request);
+            response = await _httpClient.SendAsync(request, cancellationToken);
         }
         catch (HttpRequestException ex)
         {
@@ -510,9 +520,14 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
     {
         var environment = _configuration["PayPal:Environment"]
             ?? Environment.GetEnvironmentVariable("PayPal__Environment");
-        return string.Equals(environment, "Live", StringComparison.OrdinalIgnoreCase)
-            ? "https://api-m.paypal.com"
-            : "https://api-m.sandbox.paypal.com";
+
+        return environment?.Trim().ToLowerInvariant() switch
+        {
+            "sandbox" => "https://api-m.sandbox.paypal.com",
+            "live" => "https://api-m.paypal.com",
+            null or "" => throw new InvalidOperationException("PayPal:Environment must be explicitly configured as Sandbox or Live."),
+            _ => throw new InvalidOperationException("PayPal:Environment must be either Sandbox or Live.")
+        };
     }
 
     private static void EnsureUserOwnsOrder(Order order, int userId)
