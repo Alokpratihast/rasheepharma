@@ -28,9 +28,25 @@ public sealed class PayPalCheckoutRecoveryTests
 
         Assert.Equal("PAYPAL-ORDER-NEW", fixture.Payment.PayPalOrderId);
         Assert.NotEqual("old-checkout-key", fixture.Payment.CheckoutIdempotencyKey);
+        Assert.Equal(fixture.Payment.CheckoutIdempotencyKey, fixture.Handler.RequestIds.Last());
         Assert.NotNull(result);
         fixture.Payments.Verify(x => x.UpdateAsync(fixture.Payment), Times.AtLeastOnce);
         fixture.UnitOfWork.Verify(x => x.SaveChangesAsync(), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task CreateOrderAsync_WhenNotFoundIsNotResourceNotFound_PreservesExistingCheckout()
+    {
+        var fixture = new Fixture();
+        fixture.Handler.Enqueue(Json("""{"access_token":"token"}"""));
+        fixture.Handler.Enqueue(Error(HttpStatusCode.NotFound, """{"name":"PERMISSION_DENIED"}"""));
+
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
+            fixture.Service.CreateOrderAsync(5, 42));
+
+        Assert.Equal("PAYPAL-ORDER-OLD", fixture.Payment.PayPalOrderId);
+        Assert.Equal("old-checkout-key", fixture.Payment.CheckoutIdempotencyKey);
+        fixture.Payments.Verify(x => x.UpdateAsync(It.IsAny<Payment>()), Times.Never);
     }
 
     [Theory]
@@ -106,11 +122,16 @@ public sealed class PayPalCheckoutRecoveryTests
     private sealed class QueueHandler : HttpMessageHandler
     {
         private readonly Queue<HttpResponseMessage> _responses = new();
+        public List<string?> RequestIds { get; } = new();
         public void Enqueue(HttpResponseMessage response) => _responses.Enqueue(response);
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            RequestIds.Add(request.Headers.TryGetValues("PayPal-Request-Id", out var values)
+                ? values.SingleOrDefault()
+                : null);
+
             if (_responses.Count == 0)
                 throw new InvalidOperationException($"Unexpected PayPal request: {request.Method} {request.RequestUri}");
             return Task.FromResult(_responses.Dequeue());
