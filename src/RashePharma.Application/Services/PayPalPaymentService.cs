@@ -412,9 +412,10 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
         var captureId = ReadString(capture, "id");
         if (!string.Equals(ReadString(capture, "status"), "COMPLETED", StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(currency, order.Currency, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(payment.Currency, order.Currency, StringComparison.OrdinalIgnoreCase) ||
             amount != order.TotalAmount || payment.Amount != order.TotalAmount ||
             string.IsNullOrWhiteSpace(captureId))
-            throw new InvalidOperationException("PayPal captured amount or status does not match the order.");
+            throw new InvalidOperationException("PayPal captured amount, currency, or status does not match the order.");
 
         await _paymentCompletionService.CompleteAsync(payment, order, "PayPal", captureId, cancellationToken: default);
     }

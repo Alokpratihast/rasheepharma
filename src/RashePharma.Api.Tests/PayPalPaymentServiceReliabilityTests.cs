@@ -97,6 +97,22 @@ public sealed class PayPalPaymentServiceReliabilityTests
     }
 
     [Fact]
+    public async Task ProcessVerifiedWebhookAsync_PaymentRecordCurrencyMismatch_DoesNotComplete()
+    {
+        var fixture = new Fixture(_ => JsonResponse("""{"access_token":"token"}"""));
+        fixture.Payment.Currency = "EUR";
+        fixture.Handler.Enqueue(JsonResponse("""{"access_token":"token"}"""));
+        fixture.Handler.Enqueue(JsonResponse(CompletedPayPalOrder("250.00", "USD", "RP-ORDER-1", "RP-ORDER-1")));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            fixture.Service.ProcessVerifiedWebhookAsync(WebhookJson));
+
+        fixture.Completion.Verify(x => x.CompleteAsync(
+            It.IsAny<Payment>(), It.IsAny<Order>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task ProcessVerifiedWebhookAsync_ValidCompletedCapture_CompletesMatchingPayment()
     {
         var fixture = new Fixture(_ => JsonResponse("""{"access_token":"token"}"""));
