@@ -112,6 +112,53 @@ public sealed class PayPalPaymentServiceReliabilityTests
             It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("")]
+    public async Task ProcessVerifiedWebhookAsync_InvalidEnvironment_FailsBeforeCallingPayPal(string environment)
+    {
+        var fixture = new Fixture(_ => JsonResponse("""{"access_token":"token"}"""), environment);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            fixture.Service.ProcessVerifiedWebhookAsync(WebhookJson));
+
+        Assert.Contains("PayPal:Environment", error.Message);
+        fixture.Handler.VerifyNoRequests();
+        fixture.Completion.Verify(x => x.CompleteAsync(
+            It.IsAny<Payment>(), It.IsAny<Order>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ProcessVerifiedWebhookAsync_CancelledToken_StopsBeforeCallingPayPal()
+    {
+        var fixture = new Fixture(_ => JsonResponse("""{"access_token":"token"}"""));
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            fixture.Service.ProcessVerifiedWebhookAsync(WebhookJson, cancellation.Token));
+
+        fixture.Handler.VerifyNoRequests();
+        fixture.Completion.Verify(x => x.CompleteAsync(
+            It.IsAny<Payment>(), It.IsAny<Order>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ProcessVerifiedWebhookAsync_AlreadyCompletedPayment_RetriesPendingNotifications()
+    {
+        var fixture = new Fixture(_ => JsonResponse("""{"access_token":"token"}"""));
+        fixture.Payment.Status = "Completed";
+
+        await fixture.Service.ProcessVerifiedWebhookAsync(WebhookJson);
+
+        fixture.Completion.Verify(
+            x => x.ProcessPendingNotificationsAsync(It.IsAny<CancellationToken>()),
+            Times.Once);
+        fixture.Handler.VerifyNoRequests();
+    }
+
     [Fact]
     public async Task ProcessVerifiedWebhookAsync_ValidCompletedCapture_CompletesMatchingPayment()
     {
@@ -160,7 +207,7 @@ public sealed class PayPalPaymentServiceReliabilityTests
         public readonly RecordingHandler Handler;
         public readonly PayPalPaymentService Service;
 
-        public Fixture(Func<HttpRequestMessage, HttpResponseMessage> responseFactory)
+        public Fixture(Func<HttpRequestMessage, HttpResponseMessage> responseFactory, string environment = "Sandbox")
         {
             Order = new Order
             {
@@ -194,7 +241,7 @@ public sealed class PayPalPaymentServiceReliabilityTests
                     ["PayPal:ClientId"] = "test-client",
                     ["PayPal:ClientSecret"] = "test-secret",
                     ["PayPal:WebhookId"] = "webhook-id",
-                    ["PayPal:Environment"] = "Sandbox"
+                    ["PayPal:Environment"] = environment
                 }).Build();
 
             Service = new PayPalPaymentService(
