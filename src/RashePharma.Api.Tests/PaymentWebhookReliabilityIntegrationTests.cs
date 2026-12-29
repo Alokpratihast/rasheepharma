@@ -132,8 +132,8 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
 
             var results = await Task.WhenAll(EnqueueAsync(), EnqueueAsync());
 
-            Assert.Single(results.Where(inserted => inserted));
-            Assert.Single(results.Where(inserted => !inserted));
+            Assert.Single(results, inserted => inserted);
+            Assert.Single(results, inserted => !inserted);
 
             await using var verifyContext = CreateContext();
             var rows = await verifyContext.PaymentWebhookEvents
