@@ -82,8 +82,23 @@ public sealed class PaymentWebhookEventRepositoryIntegrationTests
         await using var db = CreateContext(builder.ConnectionString);
         var repository = new PaymentWebhookEventRepository(db);
 
-        await Assert.ThrowsAsync<DbUpdateException>(
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => repository.EnqueueIfNewAsync(CreateEvent($"db-failure-{Guid.NewGuid():N}")));
+
+        var sqlException = FindSqlException(exception);
+        Assert.NotNull(sqlException);
+        Assert.Equal(4060, sqlException.Number);
+    }
+
+    private static SqlException? FindSqlException(Exception exception)
+    {
+        for (var current = exception; current != null; current = current.InnerException)
+        {
+            if (current is SqlException sqlException)
+                return sqlException;
+        }
+
+        return null;
     }
 
     private static ApplicationDbContext CreateContext(string connectionString)
