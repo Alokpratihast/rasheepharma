@@ -54,6 +54,21 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
         NextAttemptAtUtc = DateTime.UtcNow
     };
 
+    private static async Task ResetClaimableEventsAsync()
+    {
+        // This suite uses a dedicated integration database. Old inbox rows from
+        // previous test runs must not compete with the event each test seeds.
+        await using var context = CreateContext();
+        await context.PaymentWebhookEvents
+            .Where(x => x.Status == "Pending" ||
+                        x.Status == "Retry" ||
+                        x.Status == "Processing")
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.Status, "Processed")
+                .SetProperty(x => x.ProcessingStartedAtUtc, (DateTime?)null)
+                .SetProperty(x => x.LeaseToken, (Guid?)null));
+    }
+
     [Fact]
     public async Task EnqueueIfNewAsync_DuplicateProviderEvent_IsStoredOnlyOnce()
     {
@@ -151,6 +166,7 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
     [Fact]
     public async Task ClaimBatchAsync_TwoWorkersRace_OnlyOneClaimsTheEvent()
     {
+        await ResetClaimableEventsAsync();
         var eventId = $"evt_{Guid.NewGuid():N}";
         long rowId = 0;
 
@@ -191,6 +207,7 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
     [Fact]
     public async Task ClaimBatchAsync_ReclaimsExpiredLease_AndRejectsStaleWorkerCompletion()
     {
+        await ResetClaimableEventsAsync();
         var eventId = $"evt_{Guid.NewGuid():N}";
         long rowId = 0;
 
@@ -254,6 +271,7 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
     [Fact]
     public async Task ClaimBatchAsync_ExpiredFinalAttempt_IsMovedToDeadLetter()
     {
+        await ResetClaimableEventsAsync();
         var eventId = $"evt_{Guid.NewGuid():N}";
         long rowId = 0;
 
@@ -297,6 +315,7 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
     [Fact]
     public async Task MarkFailedAsync_NonTerminalFailure_IsRetryableAndCanBeReclaimed()
     {
+        await ResetClaimableEventsAsync();
         var eventId = $"evt_{Guid.NewGuid():N}";
         long rowId = 0;
 
