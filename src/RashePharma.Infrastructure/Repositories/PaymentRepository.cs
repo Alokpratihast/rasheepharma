@@ -71,8 +71,7 @@ public async Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
                 payment.Id == paymentId &&
                 payment.PaymentMethod == paymentMethod &&
                 (payment.Status == "Pending" ||
-                 payment.Status == "Failed" ||
-                 payment.Status == "Cancelled"))
+                 payment.Status == "Failed"))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(payment => payment.Status, "Completed")
                 // Keep legacy provider columns populated for existing records while
