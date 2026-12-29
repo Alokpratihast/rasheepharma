@@ -44,7 +44,7 @@ public sealed class PaymentWebhookWorkerLifecycleTests
         var processor = new Mock<IPaymentWebhookProcessor>(MockBehavior.Strict);
         processor.SetupSequence(x => x.ProcessAsync(
                 It.IsAny<PaymentWebhookEvent>(), It.IsAny<CancellationToken>()))
-            .Returns(async (_, cancellationToken) =>
+            .Returns(async (PaymentWebhookEvent _, CancellationToken cancellationToken) =>
             {
                 firstProcessingStarted.TrySetResult();
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
@@ -53,8 +53,8 @@ public sealed class PaymentWebhookWorkerLifecycleTests
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddScoped(_ => repository.Object);
-        services.AddScoped(_ => processor.Object);
+        services.AddScoped<IPaymentWebhookEventRepository>(_ => repository.Object);
+        services.AddScoped<IPaymentWebhookProcessor>(_ => processor.Object);
         using var provider = services.BuildServiceProvider();
         var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
 
