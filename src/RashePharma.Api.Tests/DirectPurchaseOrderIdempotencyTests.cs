@@ -1,0 +1,249 @@
+using System.Security.Cryptography;
+using System.Text;
+using Moq;
+using RashePharma.Application.DTOs.Orders;
+using RashePharma.Application.Interfaces;
+using RashePharma.Application.Interfaces.Repositories;
+using RashePharma.Application.Interfaces.Services;
+using RashePharma.Application.Services;
+using RashePharma.Domain.Entities;
+using Xunit;
+
+namespace RashePharma.Api.Tests;
+
+public sealed class DirectPurchaseOrderIdempotencyTests
+{
+    [Fact]
+    public async Task CreateAsync_WhenSameKeyAndPayloadAreRetried_ReturnsExistingOrderWithoutTouchingCart()
+    {
+        var harness = CreateHarness();
+        var existingOrder = new Order
+        {
+            Id = 91,
+            UserId = 42,
+            IdempotencyKey = "checkout-attempt-1",
+            IdempotencyRequestHash = RequestHash(10)
+        };
+        harness.OrderRepository
+            .Setup(repository => repository.GetByUserIdAndIdempotencyKeyAsync(42, "checkout-attempt-1"))
+            .ReturnsAsync(existingOrder);
+
+        var result = await harness.Service.CreateAsync(
+            42,
+            new CreateOrderDto { AddressId = 10 },
+            "checkout-attempt-1");
+
+        Assert.Equal(91, result.Id);
+        harness.CartRepository.Verify(repository => repository.GetByUserIdAsync(It.IsAny<int>()), Times.Never);
+        harness.UnitOfWork.Verify(unit => unit.BeginTransactionAsync(), Times.Never);
+        harness.OrderRepository.Verify(repository => repository.AddAsync(It.IsAny<Order>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenKeyIsReusedWithDifferentPayload_RejectsRequest()
+    {
+        var harness = CreateHarness();
+        harness.OrderRepository
+            .Setup(repository => repository.GetByUserIdAndIdempotencyKeyAsync(42, "checkout-attempt-1"))
+            .ReturnsAsync(new Order
+            {
+                Id = 91,
+                UserId = 42,
+                IdempotencyKey = "checkout-attempt-1",
+                IdempotencyRequestHash = RequestHash(10)
+            });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            harness.Service.CreateAsync(
+                42,
+                new CreateOrderDto { AddressId = 11 },
+                "checkout-attempt-1"));
+
+        harness.CartRepository.Verify(repository => repository.GetByUserIdAsync(It.IsAny<int>()), Times.Never);
+        harness.UnitOfWork.Verify(unit => unit.BeginTransactionAsync(), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateAsync_CreatesOrderAndRemovesOnlyTheCapturedCartRow()
+    {
+        var harness = CreateHarness();
+        var cart = new Cart
+        {
+            Id = 7,
+            UserId = 42,
+            Items =
+            [
+                new CartItem
+                {
+                    Id = 77,
+                    CartId = 7,
+                    ProductVariantId = 55,
+                    Quantity = 2
+                }
+            ]
+        };
+        harness.CartRepository
+            .Setup(repository => repository.GetByUserIdAsync(42))
+            .ReturnsAsync(cart);
+        harness.AddressRepository
+            .Setup(repository => repository.GetByIdAsync(10))
+            .ReturnsAsync(new Address
+            {
+                Id = 10,
+                UserId = 42,
+                AddressLine1 = "10 Test Street",
+                City = "Bhopal",
+                PostalCode = "462001",
+                Country = "India"
+            });
+        harness.VariantRepository
+            .Setup(repository => repository.GetByIdAsync(55))
+            .ReturnsAsync(new ProductVariant
+            {
+                Id = 55,
+                IsActive = true,
+                StockQuantity = 10,
+                Price = 100m,
+                Strength = "500 mg",
+                PackSize = "10 tablets",
+                Product = new Product { Id = 5, Name = "Test Product", IsActive = true }
+            });
+
+        Order? persistedOrder = null;
+        harness.OrderRepository
+            .Setup(repository => repository.AddAsync(It.IsAny<Order>()))
+            .Callback<Order>(order =>
+            {
+                order.Id = 123;
+                persistedOrder = order;
+            })
+            .Returns(Task.CompletedTask);
+        harness.OrderRepository
+            .Setup(repository => repository.GetByUserIdAndIdempotencyKeyAsync(42, "checkout-attempt-2"))
+            .ReturnsAsync((Order?)null);
+        harness.OrderRepository
+            .Setup(repository => repository.AddStatusHistoryAsync(It.IsAny<OrderStatusHistory>()))
+            .Returns(Task.CompletedTask);
+        harness.CartRepository
+            .Setup(repository => repository.RemoveSubmittedItemsAsync(
+                7,
+                It.IsAny<IReadOnlyCollection<(int CartItemId, int ProductVariantId, int Quantity)>>()))
+            .ReturnsAsync(1);
+
+        var result = await harness.Service.CreateAsync(
+            42,
+            new CreateOrderDto { AddressId = 10 },
+            "checkout-attempt-2");
+
+        Assert.Equal(123, result.Id);
+        Assert.Equal(200m, result.TotalAmount);
+        Assert.NotNull(persistedOrder);
+        Assert.Equal("checkout-attempt-2", persistedOrder.IdempotencyKey);
+        Assert.Equal(1, result.Items.Count);
+        harness.CartRepository.Verify(repository => repository.RemoveSubmittedItemsAsync(
+            7,
+            It.Is<IReadOnlyCollection<(int CartItemId, int ProductVariantId, int Quantity)>>(items =>
+                items.Count == 1 &&
+                items.Single().CartItemId == 77 &&
+                items.Single().ProductVariantId == 55 &&
+                items.Single().Quantity == 2)), Times.Once);
+        harness.Transaction.Verify(transaction => transaction.CommitAsync(), Times.Once);
+        harness.Transaction.Verify(transaction => transaction.RollbackAsync(), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenVariantIsUnavailable_RollsBackAndKeepsCart()
+    {
+        var harness = CreateHarness();
+        harness.CartRepository
+            .Setup(repository => repository.GetByUserIdAsync(42))
+            .ReturnsAsync(new Cart
+            {
+                Id = 7,
+                UserId = 42,
+                Items = [new CartItem { Id = 77, CartId = 7, ProductVariantId = 55, Quantity = 2 }]
+            });
+        harness.AddressRepository
+            .Setup(repository => repository.GetByIdAsync(10))
+            .ReturnsAsync(new Address { Id = 10, UserId = 42 });
+        harness.VariantRepository
+            .Setup(repository => repository.GetByIdAsync(55))
+            .ReturnsAsync((ProductVariant?)null);
+        harness.OrderRepository
+            .Setup(repository => repository.GetByUserIdAndIdempotencyKeyAsync(42, "checkout-attempt-3"))
+            .ReturnsAsync((Order?)null);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            harness.Service.CreateAsync(
+                42,
+                new CreateOrderDto { AddressId = 10 },
+                "checkout-attempt-3"));
+
+        harness.CartRepository.Verify(repository => repository.RemoveSubmittedItemsAsync(
+            It.IsAny<int>(),
+            It.IsAny<IReadOnlyCollection<(int CartItemId, int ProductVariantId, int Quantity)>>()), Times.Never);
+        harness.UnitOfWork.Verify(unit => unit.SaveChangesAsync(), Times.Never);
+        harness.Transaction.Verify(transaction => transaction.CommitAsync(), Times.Never);
+        harness.Transaction.Verify(transaction => transaction.RollbackAsync(), Times.Once);
+    }
+
+    private static string RequestHash(int addressId) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"addressId:{addressId}")));
+
+    private static Harness CreateHarness()
+    {
+        var transaction = new Mock<ITransaction>();
+        transaction.Setup(item => item.CommitAsync()).Returns(Task.CompletedTask);
+        transaction.Setup(item => item.RollbackAsync()).Returns(Task.CompletedTask);
+        transaction.Setup(item => item.DisposeAsync()).Returns(ValueTask.CompletedTask);
+
+        var unitOfWork = new Mock<IUnitOfWork>();
+        unitOfWork.Setup(item => item.BeginTransactionAsync()).ReturnsAsync(transaction.Object);
+        unitOfWork.Setup(item => item.SaveChangesAsync()).ReturnsAsync(1);
+
+        var orderRepository = new Mock<IOrderRepository>();
+        orderRepository.Setup(repository => repository.GetByUserIdAndIdempotencyKeyAsync(
+                It.IsAny<int>(), It.IsAny<string>()))
+            .ReturnsAsync((Order?)null);
+        orderRepository.Setup(repository => repository.AddAsync(It.IsAny<Order>()))
+            .Returns(Task.CompletedTask);
+        orderRepository.Setup(repository => repository.AddStatusHistoryAsync(It.IsAny<OrderStatusHistory>()))
+            .Returns(Task.CompletedTask);
+
+        var cartRepository = new Mock<ICartRepository>();
+        cartRepository.Setup(repository => repository.RemoveSubmittedItemsAsync(
+                It.IsAny<int>(),
+                It.IsAny<IReadOnlyCollection<(int ProductVariantId, int Quantity)>>()))
+            .ReturnsAsync(0);
+        cartRepository.Setup(repository => repository.RemoveSubmittedItemsAsync(
+                It.IsAny<int>(),
+                It.IsAny<IReadOnlyCollection<(int CartItemId, int ProductVariantId, int Quantity)>>()))
+            .ReturnsAsync(0);
+
+        return new Harness(
+            new OrderService(
+                orderRepository.Object,
+                cartRepository.Object,
+                new Mock<IAddressRepository>().Object,
+                new Mock<IProductVariantRepository>().Object,
+                new Mock<IEnquiryRepository>().Object,
+                new Mock<IQuotationRepository>().Object,
+                new Mock<IPaymentRepository>().Object,
+                unitOfWork.Object),
+            orderRepository,
+            cartRepository,
+            new Mock<IAddressRepository>(),
+            new Mock<IProductVariantRepository>(),
+            unitOfWork,
+            transaction);
+    }
+
+    private sealed record Harness(
+        OrderService Service,
+        Mock<IOrderRepository> OrderRepository,
+        Mock<ICartRepository> CartRepository,
+        Mock<IAddressRepository> AddressRepository,
+        Mock<IProductVariantRepository> VariantRepository,
+        Mock<IUnitOfWork> UnitOfWork,
+        Mock<ITransaction> Transaction);
+}
