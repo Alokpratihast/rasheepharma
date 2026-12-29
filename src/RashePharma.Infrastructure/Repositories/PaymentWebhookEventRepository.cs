@@ -21,6 +21,20 @@ public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventReposito
 
     public async Task<bool> EnqueueIfNewAsync(PaymentWebhookEvent item, CancellationToken ct = default)
     {
+        // Fast path for normal sequential redelivery (for example, PayPal's Resend
+        // action). This avoids a predictable unique-key exception and its error log.
+        // The unique index below remains the concurrency arbiter for simultaneous
+        // deliveries that both pass this check.
+        var alreadyExists = await _db.PaymentWebhookEvents
+            .AsNoTracking()
+            .AnyAsync(
+                existing => existing.Provider == item.Provider &&
+                            existing.ProviderEventId == item.ProviderEventId,
+                ct);
+
+        if (alreadyExists)
+            return false;
+
         _db.PaymentWebhookEvents.Add(item);
         try
         {
