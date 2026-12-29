@@ -82,7 +82,7 @@ public class PaymentsController : ControllerBase
     public async Task<IActionResult> PayPalWebhook()
     {
         using var reader = new StreamReader(Request.Body);
-        var json = await reader.ReadToEndAsync();
+        var json = await reader.ReadToEndAsync(HttpContext.RequestAborted);
         var headers = Request.Headers.ToDictionary(
             header => header.Key,
             header => header.Value.ToString(),
