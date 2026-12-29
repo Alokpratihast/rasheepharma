@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RashePharma.Application.DTOs.Orders;
+using RashePharma.Application.Exceptions;
 using RashePharma.Application.Interfaces.Services;
 
 namespace RashePharma.Api.Controllers;
@@ -161,6 +162,10 @@ public async Task<ActionResult<OrderDetailsDto>> GetAdminOrderById(int id)
                 dto,
                 idempotencyKey.Trim());
             return Ok(order);
+        }
+        catch (IdempotencyConflictException ex)
+        {
+            return Conflict(new { message = ex.Message });
         }
         catch (InvalidOperationException ex)
         {
