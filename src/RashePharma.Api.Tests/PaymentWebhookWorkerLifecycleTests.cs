@@ -42,14 +42,17 @@ public sealed class PaymentWebhookWorkerLifecycleTests
             .ReturnsAsync(true);
 
         var processor = new Mock<IPaymentWebhookProcessor>(MockBehavior.Strict);
-        processor.SetupSequence(x => x.ProcessAsync(
+        var processCallCount = 0;
+        processor.Setup(x => x.ProcessAsync(
                 It.IsAny<PaymentWebhookEvent>(), It.IsAny<CancellationToken>()))
             .Returns(async (PaymentWebhookEvent _, CancellationToken cancellationToken) =>
             {
-                firstProcessingStarted.TrySetResult();
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            })
-            .Returns(Task.CompletedTask);
+                if (Interlocked.Increment(ref processCallCount) == 1)
+                {
+                    firstProcessingStarted.TrySetResult();
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                }
+            });
 
         var services = new ServiceCollection();
         services.AddLogging();
@@ -64,7 +67,8 @@ public sealed class PaymentWebhookWorkerLifecycleTests
         await firstProcessingStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         // Simulate host/process shutdown while the first worker is inside processing.
-        await firstWorker.StopAsync(TimeSpan.FromSeconds(5));
+        using (var stopTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            await firstWorker.StopAsync(stopTimeout.Token);
 
         var restartedWorker = new PaymentWebhookWorker(
             scopeFactory, NullLogger<PaymentWebhookWorker>.Instance);
@@ -75,7 +79,8 @@ public sealed class PaymentWebhookWorkerLifecycleTests
         }
         finally
         {
-            await restartedWorker.StopAsync(TimeSpan.FromSeconds(5));
+            using (var stopTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+                await restartedWorker.StopAsync(stopTimeout.Token);
         }
 
         repository.Verify(x => x.ClaimBatchAsync(1, It.IsAny<CancellationToken>()), Times.AtLeast(2));
