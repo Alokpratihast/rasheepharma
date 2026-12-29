@@ -112,6 +112,19 @@ public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventReposito
         return items;
     }
 
+    public async Task<bool> RenewLeaseAsync(long id, Guid leaseToken, CancellationToken ct = default)
+    {
+        var now = DateTime.UtcNow;
+        var affected = await _db.PaymentWebhookEvents
+            .Where(x => x.Id == id &&
+                        x.Status == "Processing" &&
+                        x.LeaseToken == leaseToken)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.ProcessingStartedAtUtc, now), ct);
+
+        return affected == 1;
+    }
+
     public async Task<bool> MarkProcessedAsync(long id, Guid leaseToken, CancellationToken ct = default)
     {
         var now = DateTime.UtcNow;
