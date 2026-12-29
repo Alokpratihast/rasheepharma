@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Security.Cryptography;
 using System.Text;
 using RashePharma.Application.DTOs.Orders;
+using RashePharma.Application.Exceptions;
 using RashePharma.Application.Interfaces;
 using RashePharma.Application.Interfaces.Repositories;
 using RashePharma.Application.Interfaces.Services;
@@ -521,7 +522,7 @@ public class OrderService : IOrderService
     private static void EnsureSameIdempotentRequest(Order order, string requestHash)
     {
         if (!string.Equals(order.IdempotencyRequestHash, requestHash, StringComparison.Ordinal))
-            throw new InvalidOperationException(
+            throw new IdempotencyConflictException(
                 "This Idempotency-Key has already been used with a different checkout request.");
     }
 
