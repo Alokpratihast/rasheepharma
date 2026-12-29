@@ -50,7 +50,7 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
         Payload = "{}",
         Status = "Pending",
         AttemptCount = 0,
-        ReceivedAtUtc = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        ReceivedAtUtc = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc),
         NextAttemptAtUtc = DateTime.UtcNow
     };
 
