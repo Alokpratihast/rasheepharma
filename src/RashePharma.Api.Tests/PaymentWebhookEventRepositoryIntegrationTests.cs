@@ -6,15 +6,25 @@ using RashePharma.Infrastructure.Repositories;
 
 namespace RashePharma.Api.Tests;
 
+[Collection("Database integration")]
 public sealed class PaymentWebhookEventRepositoryIntegrationTests
 {
+    private const string RequiredDatabase = "RashePharmaDb_IntegrationTests";
     private readonly string _connectionString;
 
     public PaymentWebhookEventRepositoryIntegrationTests()
     {
-        _connectionString = Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection")
-            ?? throw new InvalidOperationException(
+        var connectionString = Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException(
                 "Set ConnectionStrings__DefaultConnection before running SQL Server integration tests.");
+
+        var builder = new SqlConnectionStringBuilder(connectionString);
+        if (!string.Equals(builder.InitialCatalog, RequiredDatabase, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Payment webhook integration tests may run only against {RequiredDatabase}. Current database: {builder.InitialCatalog}");
+
+        _connectionString = connectionString;
     }
 
     [Fact]
