@@ -90,7 +90,7 @@ public class PaymentsController : ControllerBase
 
         try
         {
-            await _payPalPaymentService.HandleWebhookAsync(json, headers);
+            await _payPalPaymentService.HandleWebhookAsync(json, headers, HttpContext.RequestAborted);
             return Ok();
         }
         catch (InvalidOperationException ex) when (
