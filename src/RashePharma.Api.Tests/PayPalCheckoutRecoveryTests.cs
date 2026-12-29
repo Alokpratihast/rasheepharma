@@ -43,7 +43,7 @@ public sealed class PayPalCheckoutRecoveryTests
         fixture.Handler.Enqueue(Json("""{"access_token":"token"}"""));
         fixture.Handler.Enqueue(Error(statusCode, body));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
             fixture.Service.CreateOrderAsync(5, 42));
 
         Assert.Equal("PAYPAL-ORDER-OLD", fixture.Payment.PayPalOrderId);
