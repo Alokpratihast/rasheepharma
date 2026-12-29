@@ -13,6 +13,11 @@ public class Order
 
     public string OrderNumber { get; set; } = string.Empty;
 
+    // Client-generated key and request fingerprint for direct checkout retries.
+    // Both remain null for legacy and enquiry-generated B2B orders.
+    public string? IdempotencyKey { get; set; }
+    public string? IdempotencyRequestHash { get; set; }
+
     public decimal TotalAmount { get; set; }
 
     public string Currency { get; set; } = "USD";
