@@ -18,6 +18,8 @@ public interface IOrderRepository
 
     Task<Order?> GetByEnquiryIdAsync(int enquiryId);
 
+    Task<Order?> GetByUserIdAndIdempotencyKeyAsync(int userId, string idempotencyKey);
+
     Task AddAsync(Order order);
 
     Task UpdateAsync(Order order);
