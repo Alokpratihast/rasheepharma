@@ -515,7 +515,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
             }
 
             throw new PayPalApiException(
-                responseStatusCode: (HttpStatusCode)statusCode,
+                statusCode: (HttpStatusCode)statusCode,
                 providerErrorName,
                 $"PayPal API request failed with HTTP {statusCode}.{diagnostic} Provider response: {errorBody}");
         }
