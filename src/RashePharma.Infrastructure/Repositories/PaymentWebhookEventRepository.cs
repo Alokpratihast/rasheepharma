@@ -29,8 +29,24 @@ public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventReposito
         }
         catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
+            // SQL Server's unique index is the concurrency arbiter. A 2601/2627
+            // can also come from a different unique constraint, so never classify
+            // the exception as a duplicate without confirming this exact inbox key.
             _db.Entry(item).State = EntityState.Detached;
-            return false;
+
+            var duplicateExists = await _db.PaymentWebhookEvents
+                .AsNoTracking()
+                .AnyAsync(
+                    existing => existing.Provider == item.Provider &&
+                                existing.ProviderEventId == item.ProviderEventId,
+                    ct);
+
+            if (duplicateExists)
+                return false;
+
+            // The violated unique constraint was unrelated to this webhook key.
+            // Preserve the failure so the API returns 500 and PayPal retries.
+            throw;
         }
     }
 
@@ -159,6 +175,15 @@ public sealed class PaymentWebhookEventRepository : IPaymentWebhookEventReposito
         return await query.OrderByDescending(x => x.ReceivedAtUtc).Take(take).ToListAsync(ct);
     }
 
-    private static bool IsUniqueViolation(DbUpdateException ex) =>
-        ex.InnerException is SqlException { Number: 2601 or 2627 };
+    private static bool IsUniqueViolation(DbUpdateException ex)
+    {
+        // Provider exceptions may be wrapped by EF or another persistence layer.
+        for (var current = ex.InnerException; current != null; current = current.InnerException)
+        {
+            if (current is SqlException { Number: 2601 or 2627 })
+                return true;
+        }
+
+        return false;
+    }
 }
