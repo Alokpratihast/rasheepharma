@@ -94,6 +94,13 @@ public sealed class PaymentCompletionService : IPaymentCompletionService
 
         // Notification delivery is intentionally outside the transaction; its own
         // durable queue/claim mechanism handles retries without duplicating payment state.
+        await ProcessPendingNotificationsAsync(cancellationToken);
+    }
+
+    public async Task ProcessPendingNotificationsAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         await _emailNotificationService.ProcessPendingNotificationsAsync(10);
+        cancellationToken.ThrowIfCancellationRequested();
     }
 }
