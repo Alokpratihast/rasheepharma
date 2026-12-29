@@ -519,6 +519,19 @@ public class ApplicationDbContext : DbContext
             .IsUnique();
 
         modelBuilder.Entity<Order>()
+            .Property(o => o.IdempotencyKey)
+            .HasMaxLength(128);
+
+        modelBuilder.Entity<Order>()
+            .Property(o => o.IdempotencyRequestHash)
+            .HasMaxLength(64);
+
+        modelBuilder.Entity<Order>()
+            .HasIndex(o => new { o.UserId, o.IdempotencyKey })
+            .IsUnique()
+            .HasFilter("[IdempotencyKey] IS NOT NULL");
+
+        modelBuilder.Entity<Order>()
             .HasIndex(o => o.OrderNumber)
             .IsUnique();
 
