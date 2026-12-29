@@ -110,6 +110,45 @@ if (!string.IsNullOrWhiteSpace(connectionStringFromEnv))
         connectionStringFromEnv;
 }
 
+// PayPal must never silently default to Sandbox (or route a typo to the wrong endpoint).
+// Resolve values loaded from process environment and the local .env file, then fail at startup.
+var paypalEnvironment =
+    builder.Configuration["PayPal:Environment"] ??
+    Environment.GetEnvironmentVariable("PayPal__Environment");
+
+var paypalClientId =
+    builder.Configuration["PayPal:ClientId"] ??
+    Environment.GetEnvironmentVariable("PayPal__ClientId");
+var paypalClientSecret =
+    builder.Configuration["PayPal:ClientSecret"] ??
+    Environment.GetEnvironmentVariable("PayPal__ClientSecret");
+var paypalWebhookId =
+    builder.Configuration["PayPal:WebhookId"] ??
+    Environment.GetEnvironmentVariable("PayPal__WebhookId");
+
+if (!builder.Environment.IsEnvironment("Testing"))
+{
+    if (!string.Equals(paypalEnvironment, "Sandbox", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(paypalEnvironment, "Live", StringComparison.OrdinalIgnoreCase))
+    {
+        throw new InvalidOperationException(
+            "PayPal__Environment must be explicitly set to Sandbox or Live.");
+    }
+
+    if (string.IsNullOrWhiteSpace(paypalClientId) ||
+        string.IsNullOrWhiteSpace(paypalClientSecret) ||
+        string.IsNullOrWhiteSpace(paypalWebhookId))
+    {
+        throw new InvalidOperationException(
+            "PayPal__ClientId, PayPal__ClientSecret, and PayPal__WebhookId must be configured.");
+    }
+
+    builder.Configuration["PayPal:Environment"] = paypalEnvironment;
+    builder.Configuration["PayPal:ClientId"] = paypalClientId;
+    builder.Configuration["PayPal:ClientSecret"] = paypalClientSecret;
+    builder.Configuration["PayPal:WebhookId"] = paypalWebhookId;
+}
+
 // =========================================================
 // Frontend
 // =========================================================
