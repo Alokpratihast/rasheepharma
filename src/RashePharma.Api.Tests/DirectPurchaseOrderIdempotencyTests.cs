@@ -220,20 +220,23 @@ public sealed class DirectPurchaseOrderIdempotencyTests
                 It.IsAny<IReadOnlyCollection<(int CartItemId, int ProductVariantId, int Quantity)>>()))
             .ReturnsAsync(0);
 
+        var addressRepository = new Mock<IAddressRepository>();
+        var variantRepository = new Mock<IProductVariantRepository>();
+
         return new Harness(
             new OrderService(
                 orderRepository.Object,
                 cartRepository.Object,
-                new Mock<IAddressRepository>().Object,
-                new Mock<IProductVariantRepository>().Object,
+                addressRepository.Object,
+                variantRepository.Object,
                 new Mock<IEnquiryRepository>().Object,
                 new Mock<IQuotationRepository>().Object,
                 new Mock<IPaymentRepository>().Object,
                 unitOfWork.Object),
             orderRepository,
             cartRepository,
-            new Mock<IAddressRepository>(),
-            new Mock<IProductVariantRepository>(),
+            addressRepository,
+            variantRepository,
             unitOfWork,
             transaction);
     }
