@@ -6,6 +6,8 @@ on:
       - development
       - main
       - feature/b2b-order-approval-payment
+      - feature/payment-reliability-architecture
+      # Runs SQL-backed webhook inbox and payment completion reliability tests.
   pull_request:
     branches:
       - development

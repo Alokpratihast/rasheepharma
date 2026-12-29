@@ -1056,6 +1056,14 @@ namespace RashePharma.Infrastructure.Migrations
                     b.Property<string>("StripeSessionId")
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<string>("PayPalOrderId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("PayPalCaptureId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime2");
 
@@ -1068,6 +1076,14 @@ namespace RashePharma.Infrastructure.Migrations
                     b.HasIndex("OrderId")
                         .IsUnique()
                         .HasFilter("[Status] IN ('Pending', 'Failed')");
+
+                    b.HasIndex("PayPalOrderId")
+                        .IsUnique()
+                        .HasFilter("[PayPalOrderId] IS NOT NULL");
+
+                    b.HasIndex("PayPalCaptureId")
+                        .IsUnique()
+                        .HasFilter("[PayPalCaptureId] IS NOT NULL");
 
                     b.HasIndex("StripePaymentIntentId")
                         .IsUnique()
@@ -1431,6 +1447,34 @@ namespace RashePharma.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("StripeWebhookEvents");
+                });
+
+            modelBuilder.Entity("RashePharma.Domain.Entities.PaymentWebhookEvent", b =>
+                {
+                    b.Property<long>("Id").ValueGeneratedOnAdd().HasColumnType("bigint");
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+                    b.Property<int>("AttemptCount").HasColumnType("int");
+                    b.Property<string>("CorrelationId").HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<int>("ManualRetryCount").HasColumnType("int");
+                    b.Property<string>("LastManualRetryBy").HasMaxLength(256).HasColumnType("nvarchar(256)");
+                    b.Property<DateTime?>("LastManualRetryAtUtc").HasColumnType("datetime2");
+                    b.Property<string>("EventType").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");
+                    b.Property<string>("LastError").HasMaxLength(2000).HasColumnType("nvarchar(2000)");
+                    b.Property<DateTime?>("LastAttemptAtUtc").HasColumnType("datetime2");
+                    b.Property<DateTime>("NextAttemptAtUtc").HasColumnType("datetime2");
+                    b.Property<string>("Payload").IsRequired().HasColumnType("nvarchar(max)");
+                    b.Property<string>("Provider").IsRequired().HasMaxLength(32).HasColumnType("nvarchar(32)");
+                    b.Property<string>("ProviderEventId").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");
+                    b.Property<string>("ProviderResourceId").HasMaxLength(200).HasColumnType("nvarchar(200)");
+                    b.Property<DateTime>("ReceivedAtUtc").HasColumnType("datetime2");
+                    b.Property<DateTime?>("ProcessedAtUtc").HasColumnType("datetime2");
+                    b.Property<DateTime?>("ProcessingStartedAtUtc").HasColumnType("datetime2");
+                    b.Property<Guid?>("LeaseToken").HasColumnType("uniqueidentifier");
+                    b.Property<string>("Status").IsRequired().HasMaxLength(24).HasColumnType("nvarchar(24)");
+                    b.HasKey("Id");
+                    b.HasIndex("Provider", "ProviderEventId").IsUnique();
+                    b.HasIndex("Status", "NextAttemptAtUtc", "ReceivedAtUtc");
+                    b.ToTable("PaymentWebhookEvents");
                 });
 
             modelBuilder.Entity("RashePharma.Domain.Entities.User", b =>

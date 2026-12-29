@@ -8,9 +8,7 @@ public interface IPaymentRepository
 
     Task<Payment?> GetByIdAsync(int id);
 
-    Task<Payment?> GetByStripeSessionIdAsync(string stripeSessionId);
-
-    Task<Payment?> GetByStripePaymentIntentIdAsync(string stripePaymentIntentId);
+    Task<Payment?> GetByPayPalOrderIdAsync(string payPalOrderId);
 
     Task<Payment?> GetByCheckoutIdempotencyKeyAsync(
         string checkoutIdempotencyKey);
@@ -18,4 +16,6 @@ public interface IPaymentRepository
     Task<Payment?> GetActiveCheckoutByOrderIdAsync(int orderId);
 
     Task UpdateAsync(Payment payment);
+
+    Task<bool> TryMarkCompletedAsync(int paymentId, string paymentMethod, string providerReferenceId, string? providerCustomerId = null, CancellationToken cancellationToken = default);
 }

@@ -57,14 +57,18 @@ export function OrderDetails({ order }: OrderDetailsProps) {
       setIsPaying(true);
       setPaymentError("");
 
-      const { checkoutUrl } =
-        await paymentService.createCheckoutSession(order.id);
+      const result = await paymentService.createPayPalOrder(order.id);
 
-      if (!checkoutUrl) {
-        throw new Error("Stripe checkout URL was not received.");
+      if (result.isPaid) {
+        window.location.reload();
+        return;
       }
 
-      window.location.href = checkoutUrl;
+      if (!result.checkoutUrl) {
+        throw new Error("PayPal checkout URL was not received.");
+      }
+
+      window.location.assign(result.checkoutUrl);
     } catch (error) {
       console.error("Payment error:", error);
 
@@ -129,7 +133,7 @@ export function OrderDetails({ order }: OrderDetailsProps) {
               >
                 <CreditCard className="size-4" />
 
-                {isPaying ? "Redirecting..." : "Pay Now"}
+                {isPaying ? "Redirecting..." : "Pay with PayPal"}
               </button>
             </div>
 

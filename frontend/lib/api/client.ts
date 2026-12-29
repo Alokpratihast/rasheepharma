@@ -246,7 +246,10 @@ export async function apiClient<T>(
    * Retry at most once. The retry is a direct fetch,
    * so another 401 cannot start a refresh loop.
    */
-  if (response.status === 401 && authToken && !isAuthEndpoint) {
+  // External payment redirects reload the app and clear its in-memory access
+  // token. The HttpOnly refresh cookie can still restore the session, so try
+  // refresh on any protected endpoint's 401, even when authToken is absent.
+  if (response.status === 401 && !isAuthEndpoint) {
     const newToken = await refreshAccessToken();
 
     if (newToken) {

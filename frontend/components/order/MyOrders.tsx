@@ -57,13 +57,18 @@ export function MyOrders() {
   const handlePayNow = async (orderId: number) => {
     try {
       setPayingOrderId(orderId);
-      const { checkoutUrl } = await paymentService.createCheckoutSession(orderId);
+      const result = await paymentService.createPayPalOrder(orderId);
 
-      if (!checkoutUrl) {
-        throw new Error("Stripe checkout URL was not received.");
+      if (result.isPaid) {
+        router.push(`/orders/${encodeURIComponent(result.orderNumber)}`);
+        return;
       }
 
-      window.location.href = checkoutUrl;
+      if (!result.checkoutUrl) {
+        throw new Error("PayPal checkout URL was not received.");
+      }
+
+      window.location.assign(result.checkoutUrl);
     } catch (error) {
       console.error("Unable to start order payment:", error);
       toast.error(
@@ -224,7 +229,7 @@ export function MyOrders() {
                         className="bg-[#F5821F] text-white hover:bg-[#df7115]"
                       >
                         <CreditCard className="mr-2 size-4" />
-                        {payingOrderId === order.id ? "Redirecting..." : "Pay Now"}
+                        {payingOrderId === order.id ? "Redirecting..." : "Pay with PayPal"}
                       </Button>
                     )}
                 </div>

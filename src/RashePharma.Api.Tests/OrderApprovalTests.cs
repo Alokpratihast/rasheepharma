@@ -170,7 +170,7 @@ public sealed class OrderApprovalTests
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => service.UpdateStatusAsync(order.Id, new UpdateOrderStatusDto { Status = "Paid" }));
 
-        Assert.Contains("verified payment webhook", exception.Message);
+        Assert.Contains("verified payment provider flow", exception.Message);
         orders.Verify(x => x.UpdateAsync(It.IsAny<Order>()), Times.Never);
         orders.Verify(x => x.AddStatusHistoryAsync(It.IsAny<OrderStatusHistory>()), Times.Never);
     }
