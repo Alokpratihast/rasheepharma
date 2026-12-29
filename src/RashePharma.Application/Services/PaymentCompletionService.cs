@@ -48,6 +48,10 @@ public sealed class PaymentCompletionService : IPaymentCompletionService
         if (string.IsNullOrWhiteSpace(providerReferenceId))
             throw new InvalidOperationException("Provider transaction reference is required.");
 
+        if (string.Equals(payment.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                "A cancelled payment attempt cannot complete an order; provider capture requires reconciliation.");
+
         if (string.Equals(payment.Status, "Completed", StringComparison.OrdinalIgnoreCase))
             return;
 
