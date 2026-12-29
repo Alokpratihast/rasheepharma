@@ -205,10 +205,10 @@ public class OrderService : IOrderService
             // Capture exact cart quantities once. This immutable snapshot feeds
             // both order items and conditional cart cleanup.
             var submittedItems = cart.Items
-                .Select(item => (ProductVariantId: item.ProductVariantId, Quantity: item.Quantity))
+                .Select(item => (CartItemId: item.Id, ProductVariantId: item.ProductVariantId, Quantity: item.Quantity))
                 .ToArray();
 
-            if (submittedItems.Any(item => item.ProductVariantId <= 0 || item.Quantity <= 0))
+            if (submittedItems.Any(item => item.CartItemId <= 0 || item.ProductVariantId <= 0 || item.Quantity <= 0))
                 throw new InvalidOperationException("Cart contains an invalid product quantity.");
 
             var order = new Order
