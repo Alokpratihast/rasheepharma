@@ -309,7 +309,7 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
             Status = "Pending",
             ReceivedAtUtc = DateTime.UtcNow,
             NextAttemptAtUtc = DateTime.UtcNow
-        });
+        }, cancellationToken);
     }
 
     public async Task ProcessVerifiedWebhookAsync(string json, CancellationToken cancellationToken = default)
