@@ -63,6 +63,29 @@ public class CartRepository : ICartRepository
 
     public async Task<int> RemoveSubmittedItemsAsync(
         int cartId,
+        IReadOnlyCollection<(int ProductVariantId, int Quantity)> submittedItems)
+    {
+        ArgumentNullException.ThrowIfNull(submittedItems);
+        var removedCount = 0;
+
+        foreach (var submittedItem in submittedItems)
+        {
+            if (submittedItem.ProductVariantId <= 0 || submittedItem.Quantity <= 0)
+                continue;
+
+            removedCount += await _context.CartItems
+                .Where(item =>
+                    item.CartId == cartId &&
+                    item.ProductVariantId == submittedItem.ProductVariantId &&
+                    item.Quantity == submittedItem.Quantity)
+                .ExecuteDeleteAsync();
+        }
+
+        return removedCount;
+    }
+
+    public async Task<int> RemoveSubmittedItemsAsync(
+        int cartId,
         IReadOnlyCollection<(int CartItemId, int ProductVariantId, int Quantity)> submittedItems)
     {
         ArgumentNullException.ThrowIfNull(submittedItems);
