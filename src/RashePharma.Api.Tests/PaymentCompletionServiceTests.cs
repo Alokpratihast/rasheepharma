@@ -11,6 +11,27 @@ namespace RashePharma.Api.Tests;
 public sealed class PaymentCompletionServiceTests
 {
     [Fact]
+    public async Task CompleteAsync_WhenPaymentIsCancelled_RejectsCompletionBeforeOpeningTransaction()
+    {
+        var payment = new Payment { Id = 17, OrderId = 42, Status = "Cancelled", PaymentMethod = "PayPal" };
+        var order = new Order { Id = 42, Status = "Approved", OrderNumber = "RP-42" };
+        var (service, payments, orders, notifications, unitOfWork, emailService, _) = CreateService(true);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.CompleteAsync(payment, order, "PayPal", "CAPTURE-OLD"));
+
+        Assert.Contains("cancelled payment attempt", exception.Message, StringComparison.OrdinalIgnoreCase);
+        payments.Verify(x => x.TryMarkCompletedAsync(
+            It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        orders.Verify(x => x.UpdateAsync(It.IsAny<Order>()), Times.Never);
+        orders.Verify(x => x.AddStatusHistoryAsync(It.IsAny<OrderStatusHistory>()), Times.Never);
+        notifications.Verify(x => x.AddAsync(It.IsAny<EmailNotification>()), Times.Never);
+        unitOfWork.Verify(x => x.BeginTransactionAsync(), Times.Never);
+        emailService.Verify(x => x.ProcessPendingNotificationsAsync(It.IsAny<int>()), Times.Never);
+        Assert.Equal("Approved", order.Status);
+    }
+
+    [Fact]
     public async Task CompleteAsync_WhenCompareAndSetWins_CreatesPaidHistoryAndInvoiceOnce()
     {
         var payment = new Payment { Id = 17, OrderId = 42, Status = "Pending", PaymentMethod = "PayPal" };
