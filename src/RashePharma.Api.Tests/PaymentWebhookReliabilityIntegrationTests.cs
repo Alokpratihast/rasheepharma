@@ -385,4 +385,62 @@ public sealed class PaymentWebhookReliabilityIntegrationTests
         }
     }
 
+    [Fact]
+    public async Task RenewLeaseAsync_ExtendsCurrentLease_AndRejectsStaleOwner()
+    {
+        await ResetClaimableEventsAsync();
+        var eventId = $"evt_{Guid.NewGuid():N}";
+        long rowId = 0;
+
+        try
+        {
+            await using (var seed = CreateContext())
+            {
+                var item = NewEvent(eventId);
+                seed.PaymentWebhookEvents.Add(item);
+                await seed.SaveChangesAsync();
+                rowId = item.Id;
+            }
+
+            Guid currentLease;
+            await using (var claimant = CreateContext())
+            {
+                var claimed = Assert.Single(
+                    await new PaymentWebhookEventRepository(claimant).ClaimBatchAsync(1));
+                currentLease = Assert.IsType<Guid>(claimed.LeaseToken);
+            }
+
+            var expiredHeartbeat = DateTime.UtcNow.AddMinutes(-4);
+            await using (var ageLease = CreateContext())
+            {
+                await ageLease.PaymentWebhookEvents
+                    .Where(x => x.Id == rowId)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.ProcessingStartedAtUtc, expiredHeartbeat));
+            }
+
+            await using (var heartbeat = CreateContext())
+            {
+                var repository = new PaymentWebhookEventRepository(heartbeat);
+                Assert.False(await repository.RenewLeaseAsync(rowId, Guid.NewGuid()));
+                Assert.True(await repository.RenewLeaseAsync(rowId, currentLease));
+            }
+
+            await using var verify = CreateContext();
+            var persisted = await verify.PaymentWebhookEvents.AsNoTracking()
+                .SingleAsync(x => x.Id == rowId);
+            Assert.True(persisted.ProcessingStartedAtUtc > expiredHeartbeat);
+            Assert.Equal(currentLease, persisted.LeaseToken);
+            Assert.Equal("Processing", persisted.Status);
+        }
+        finally
+        {
+            if (rowId > 0)
+            {
+                await using var cleanup = CreateContext();
+                await cleanup.PaymentWebhookEvents.Where(x => x.Id == rowId).ExecuteDeleteAsync();
+            }
+        }
+    }
+
 }
