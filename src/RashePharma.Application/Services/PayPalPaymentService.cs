@@ -107,7 +107,28 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
 
         if (!string.IsNullOrWhiteSpace(payment.PayPalOrderId))
         {
-            using var priorPayPalOrder = await GetPayPalOrderAsync(payment.PayPalOrderId);
+            JsonDocument? priorPayPalOrder = null;
+            try
+            {
+                priorPayPalOrder = await GetPayPalOrderAsync(payment.PayPalOrderId);
+            }
+            catch (PayPalApiException ex) when (
+                ex.StatusCode == HttpStatusCode.NotFound &&
+                string.Equals(ex.ProviderErrorName, "RESOURCE_NOT_FOUND", StringComparison.OrdinalIgnoreCase))
+            {
+                // The provider no longer knows this checkout. Clear only this confirmed
+                // stale resource so a new idempotent PayPal order can be created below.
+                payment.PayPalOrderId = null;
+                payment.CheckoutIdempotencyKey = Guid.NewGuid().ToString("N");
+                payment.UpdatedAt = DateTime.UtcNow;
+                await _paymentRepository.UpdateAsync(payment);
+                await _unitOfWork.SaveChangesAsync();
+            }
+
+            if (priorPayPalOrder != null)
+            {
+            using (priorPayPalOrder)
+            {
             var priorStatus = ReadString(priorPayPalOrder.RootElement, "status");
 
             if (string.Equals(priorStatus, "COMPLETED", StringComparison.OrdinalIgnoreCase))
@@ -137,6 +158,8 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
             payment.UpdatedAt = DateTime.UtcNow;
             await _paymentRepository.UpdateAsync(payment);
             await _unitOfWork.SaveChangesAsync();
+            }
+            }
         }
 
         var frontendBaseUrl = _configuration["Frontend:BaseUrl"]?.TrimEnd('/');
@@ -479,11 +502,33 @@ public sealed class PayPalPaymentService : IPayPalPaymentService
                 errorBody = errorBody[..maxDiagnosticLength];
 
             var diagnostic = string.IsNullOrWhiteSpace(debugId) ? string.Empty : $" PayPal-Debug-Id: {debugId}.";
-            throw new InvalidOperationException(
+            string? providerErrorName = null;
+            try
+            {
+                using var errorDocument = JsonDocument.Parse(errorBody);
+                providerErrorName = ReadString(errorDocument.RootElement, "name");
+            }
+            catch (JsonException)
+            {
+                // Preserve the raw provider diagnostic without treating malformed JSON as a typed error.
+            }
+
+            throw new PayPalApiException(
+                responseStatusCode: (HttpStatusCode)statusCode,
+                providerErrorName,
                 $"PayPal API request failed with HTTP {statusCode}.{diagnostic} Provider response: {errorBody}");
         }
 
         return response;
+    }
+
+    private sealed class PayPalApiException(
+        HttpStatusCode statusCode,
+        string? providerErrorName,
+        string message) : InvalidOperationException(message)
+    {
+        public HttpStatusCode StatusCode { get; } = statusCode;
+        public string? ProviderErrorName { get; } = providerErrorName;
     }
 
     private async Task<string> GetAccessTokenAsync(string clientId, string clientSecret, CancellationToken cancellationToken = default)
