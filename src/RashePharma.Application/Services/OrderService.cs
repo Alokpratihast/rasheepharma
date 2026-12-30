@@ -1,5 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using System.Text;
 using RashePharma.Application.DTOs.Orders;
+using RashePharma.Application.Exceptions;
 using RashePharma.Application.Interfaces;
 using RashePharma.Application.Interfaces.Repositories;
 using RashePharma.Application.Interfaces.Services;
@@ -154,67 +157,69 @@ public class OrderService : IOrderService
 
     public async Task<OrderDetailsDto> CreateAsync(
         int userId,
-        CreateOrderDto dto)
+        CreateOrderDto dto,
+        string idempotencyKey)
     {
-        // 1. Get user's cart
-        var cart = await _cartRepository
-            .GetByUserIdAsync(userId);
+        ArgumentNullException.ThrowIfNull(dto);
+        ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
 
-        if (cart == null || !cart.Items.Any())
+        var key = idempotencyKey.Trim();
+        if (key.Length > 128 || key.Any(character => char.IsControl(character) || char.IsWhiteSpace(character)))
+            throw new InvalidOperationException("Idempotency-Key must contain 1 to 128 non-whitespace characters.");
+
+        var requestHash = ComputeRequestHash(dto);
+
+        // Fast path for completed retries. The unique database index remains
+        // the final authority when identical requests arrive concurrently.
+        var existingOrder = await _orderRepository
+            .GetByUserIdAndIdempotencyKeyAsync(userId, key);
+        if (existingOrder != null)
         {
-            throw new InvalidOperationException(
-                "Cart is empty.");
+            EnsureSameIdempotentRequest(existingOrder, requestHash);
+            return MapToDetailsDto(existingOrder);
         }
 
-        // 2. Validate shipping address
-        var address = await _addressRepository
-            .GetByIdAsync(dto.AddressId);
-
-        if (address == null || address.UserId != userId)
-        {
-            throw new InvalidOperationException(
-                "Invalid shipping address.");
-        }
-
-        // 3. Validate all cart items before creating order
-        foreach (var cartItem in cart.Items)
-        {
-            var variant =
-                await _variantRepository
-                    .GetByIdAsync(cartItem.ProductVariantId);
-
-            if (variant == null)
-            {
-                throw new InvalidOperationException(
-                    $"Product variant {cartItem.ProductVariantId} not found.");
-            }
-
-            if (!variant.IsActive)
-            {
-                throw new InvalidOperationException(
-                    $"Product variant {cartItem.ProductVariantId} is not active.");
-            }
-
-            if (variant.StockQuantity < cartItem.Quantity)
-            {
-                throw new InvalidOperationException(
-                    $"Insufficient stock for {variant.Product.Name}.");
-            }
-        }
-
-        // 4. Begin transaction
-        await using var transaction =
-            await _unitOfWork.BeginTransactionAsync();
-
+        await using var transaction = await _unitOfWork.BeginTransactionAsync();
         try
         {
+            // Re-check inside the transaction to narrow the concurrent retry window.
+            existingOrder = await _orderRepository
+                .GetByUserIdAndIdempotencyKeyAsync(userId, key);
+            if (existingOrder != null)
+            {
+                EnsureSameIdempotentRequest(existingOrder, requestHash);
+                await transaction.CommitAsync();
+                return MapToDetailsDto(existingOrder);
+            }
+
+            var cart = await _cartRepository.GetByUserIdAsync(userId);
+            if (cart == null || cart.Items.Count == 0)
+                throw new InvalidOperationException("Cart is empty.");
+
+            if (dto.AddressId <= 0)
+                throw new InvalidOperationException("Invalid shipping address.");
+
+            var address = await _addressRepository.GetByIdAsync(dto.AddressId);
+            if (address == null || address.UserId != userId)
+                throw new InvalidOperationException("Invalid shipping address.");
+
+            // Capture exact cart quantities once. This immutable snapshot feeds
+            // both order items and conditional cart cleanup.
+            var submittedItems = cart.Items
+                .Select(item => (CartItemId: item.Id, ProductVariantId: item.ProductVariantId, Quantity: item.Quantity))
+                .ToArray();
+
+            if (submittedItems.Any(item => item.CartItemId <= 0 || item.ProductVariantId <= 0 || item.Quantity <= 0))
+                throw new InvalidOperationException("Cart contains an invalid product quantity.");
+
             var order = new Order
             {
                 UserId = userId,
+                IdempotencyKey = key,
+                IdempotencyRequestHash = requestHash,
                 OrderNumber = GenerateOrderNumber(),
                 Currency = "USD",
                 Status = "Pending",
-
                 ShippingAddressLine1 = address.AddressLine1,
                 ShippingAddressLine2 = address.AddressLine2,
                 ShippingCity = address.City,
@@ -223,72 +228,67 @@ public class OrderService : IOrderService
                 ShippingCountry = address.Country
             };
 
-            // 5. Create order items using latest DB price
-            foreach (var cartItem in cart.Items)
+            foreach (var submittedItem in submittedItems)
             {
-                var variant =
-                    await _variantRepository
-                        .GetByIdAsync(cartItem.ProductVariantId);
-
-                if (variant == null)
-                {
+                var variant = await _variantRepository.GetByIdAsync(submittedItem.ProductVariantId);
+                if (variant == null || !variant.IsActive || variant.Product == null || !variant.Product.IsActive)
                     throw new InvalidOperationException(
-                        "Product variant not found.");
-                }
+                        $"Product variant {submittedItem.ProductVariantId} is no longer available.");
+
+                if (variant.StockQuantity < submittedItem.Quantity)
+                    throw new InvalidOperationException(
+                        $"Insufficient stock for {variant.Product.Name}.");
 
                 var unitPrice = variant.Price;
-
-                var orderItem = new OrderItem
+                order.Items.Add(new OrderItem
                 {
                     ProductVariantId = variant.Id,
                     ProductName = variant.Product.Name,
                     Strength = variant.Strength,
                     PackSize = variant.PackSize,
-                    Quantity = cartItem.Quantity,
+                    Quantity = submittedItem.Quantity,
                     UnitPrice = unitPrice
-                };
-
-                order.Items.Add(orderItem);
-
-                order.TotalAmount +=
-                    unitPrice * cartItem.Quantity;
+                });
+                order.TotalAmount += unitPrice * submittedItem.Quantity;
             }
 
-            // Minimum order value is $200 USD
             if (order.TotalAmount < 200m)
-            {
-                throw new InvalidOperationException(
-                    "Minimum order value is $200 USD.");
-            }
+                throw new InvalidOperationException("Minimum order value is $200 USD.");
 
-            // 6. Add order
             await _orderRepository.AddAsync(order);
+            await _unitOfWork.SaveChangesAsync();
 
-            // 7. Add initial Pending status history
-            var history = new OrderStatusHistory
+            await _orderRepository.AddStatusHistoryAsync(new OrderStatusHistory
             {
                 OrderId = order.Id,
                 Status = "Pending",
-                Comment = "Order created."
-            };
-
-            // Order ID is generated after SaveChanges,
-            // so save the order first.
+                Comment = "Direct purchase order created."
+            });
             await _unitOfWork.SaveChangesAsync();
 
-            history.OrderId = order.Id;
+            // ExecuteDelete participates in the active SQL transaction. The
+            // quantity predicate preserves lines changed during checkout; newly
+            // added lines and changed quantities remain in the customer's cart.
+            await _cartRepository.RemoveSubmittedItemsAsync(cart.Id, submittedItems);
 
-            await _orderRepository
-                .AddStatusHistoryAsync(history);
-
-            
-            
-            await _unitOfWork.SaveChangesAsync();
-
-            // 10. Commit transaction
             await transaction.CommitAsync();
-
             return MapToDetailsDto(order);
+        }
+        catch (DbUpdateException)
+        {
+            await transaction.RollbackAsync();
+
+            // Another request with the same user/key may have won the unique
+            // index race. Return its committed order only when the payload matches.
+            var committedOrder = await _orderRepository
+                .GetByUserIdAndIdempotencyKeyAsync(userId, key);
+            if (committedOrder != null)
+            {
+                EnsureSameIdempotentRequest(committedOrder, requestHash);
+                return MapToDetailsDto(committedOrder);
+            }
+
+            throw;
         }
         catch
         {
@@ -509,6 +509,21 @@ public class OrderService : IOrderService
         await _unitOfWork.SaveChangesAsync();
 
         return true;
+    }
+
+    private static string ComputeRequestHash(CreateOrderDto dto)
+    {
+        // AddressId is the complete client-supplied payload today. Extend this
+        // canonical representation whenever CreateOrderDto gains new fields.
+        var canonicalRequest = $"addressId:{dto.AddressId}";
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalRequest)));
+    }
+
+    private static void EnsureSameIdempotentRequest(Order order, string requestHash)
+    {
+        if (!string.Equals(order.IdempotencyRequestHash, requestHash, StringComparison.Ordinal))
+            throw new IdempotencyConflictException(
+                "This Idempotency-Key has already been used with a different checkout request.");
     }
 
     private static string GenerateOrderNumber()

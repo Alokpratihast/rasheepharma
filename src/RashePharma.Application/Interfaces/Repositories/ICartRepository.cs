@@ -22,4 +22,8 @@ public interface ICartRepository
     Task<int> RemoveSubmittedItemsAsync(
         int cartId,
         IReadOnlyCollection<(int ProductVariantId, int Quantity)> submittedItems);
+
+    Task<int> RemoveSubmittedItemsAsync(
+        int cartId,
+        IReadOnlyCollection<(int CartItemId, int ProductVariantId, int Quantity)> submittedItems);
 }
