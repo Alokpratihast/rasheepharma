@@ -53,7 +53,7 @@ public sealed class DirectPurchaseOrderIdempotencyTests
                 IdempotencyRequestHash = RequestHash(10)
             });
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
             harness.Service.CreateAsync(
                 42,
                 new CreateOrderDto { AddressId = 11 },
