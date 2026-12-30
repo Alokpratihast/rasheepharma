@@ -139,7 +139,14 @@ public sealed class DirectPurchaseOrderIdempotencyTests
         Assert.Equal(200m, result.TotalAmount);
         Assert.NotNull(persistedOrder);
         Assert.Equal("checkout-attempt-2", persistedOrder.IdempotencyKey);
+        Assert.Equal("Pending", persistedOrder.Status);
+        Assert.Null(persistedOrder.EnquiryId);
         Assert.Equal(1, result.Items.Count);
+        harness.OrderRepository.Verify(repository => repository.AddStatusHistoryAsync(
+            It.Is<OrderStatusHistory>(history =>
+                history.OrderId == 123 &&
+                history.Status == "Pending" &&
+                history.Comment == "Direct purchase order created.")), Times.Once);
         harness.CartRepository.Verify(repository => repository.RemoveSubmittedItemsAsync(
             7,
             It.Is<IReadOnlyCollection<(int CartItemId, int ProductVariantId, int Quantity)>>(items =>
@@ -183,6 +190,78 @@ public sealed class DirectPurchaseOrderIdempotencyTests
             It.IsAny<int>(),
             It.IsAny<IReadOnlyCollection<(int CartItemId, int ProductVariantId, int Quantity)>>()), Times.Never);
         harness.UnitOfWork.Verify(unit => unit.SaveChangesAsync(), Times.Never);
+        harness.Transaction.Verify(transaction => transaction.CommitAsync(), Times.Never);
+        harness.Transaction.Verify(transaction => transaction.RollbackAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenTotalIsBelowMinimum_RollsBackAndKeepsCart()
+    {
+        var harness = CreateHarness();
+        harness.CartRepository
+            .Setup(repository => repository.GetByUserIdAsync(42))
+            .ReturnsAsync(new Cart
+            {
+                Id = 7,
+                UserId = 42,
+                Items = [new CartItem { Id = 77, CartId = 7, ProductVariantId = 55, Quantity = 1 }]
+            });
+        harness.AddressRepository
+            .Setup(repository => repository.GetByIdAsync(10))
+            .ReturnsAsync(new Address { Id = 10, UserId = 42 });
+        harness.VariantRepository
+            .Setup(repository => repository.GetByIdAsync(55))
+            .ReturnsAsync(new ProductVariant
+            {
+                Id = 55,
+                IsActive = true,
+                StockQuantity = 10,
+                Price = 199m,
+                Product = new Product { Id = 5, Name = "Test Product", IsActive = true }
+            });
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            harness.Service.CreateAsync(
+                42,
+                new CreateOrderDto { AddressId = 10 },
+                "checkout-below-minimum"));
+
+        Assert.Contains("Minimum order value is $200 USD.", exception.Message);
+        harness.OrderRepository.Verify(repository => repository.AddAsync(It.IsAny<Order>()), Times.Never);
+        harness.CartRepository.Verify(repository => repository.RemoveSubmittedItemsAsync(
+            It.IsAny<int>(),
+            It.IsAny<IReadOnlyCollection<(int CartItemId, int ProductVariantId, int Quantity)>>()), Times.Never);
+        harness.Transaction.Verify(transaction => transaction.CommitAsync(), Times.Never);
+        harness.Transaction.Verify(transaction => transaction.RollbackAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenAddressBelongsToAnotherUser_RejectsAndRollsBack()
+    {
+        var harness = CreateHarness();
+        harness.CartRepository
+            .Setup(repository => repository.GetByUserIdAsync(42))
+            .ReturnsAsync(new Cart
+            {
+                Id = 7,
+                UserId = 42,
+                Items = [new CartItem { Id = 77, CartId = 7, ProductVariantId = 55, Quantity = 2 }]
+            });
+        harness.AddressRepository
+            .Setup(repository => repository.GetByIdAsync(10))
+            .ReturnsAsync(new Address { Id = 10, UserId = 999 });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            harness.Service.CreateAsync(
+                42,
+                new CreateOrderDto { AddressId = 10 },
+                "checkout-foreign-address"));
+
+        harness.VariantRepository.Verify(repository => repository.GetByIdAsync(It.IsAny<int>()), Times.Never);
+        harness.OrderRepository.Verify(repository => repository.AddAsync(It.IsAny<Order>()), Times.Never);
+        harness.CartRepository.Verify(repository => repository.RemoveSubmittedItemsAsync(
+            It.IsAny<int>(),
+            It.IsAny<IReadOnlyCollection<(int CartItemId, int ProductVariantId, int Quantity)>>()), Times.Never);
         harness.Transaction.Verify(transaction => transaction.CommitAsync(), Times.Never);
         harness.Transaction.Verify(transaction => transaction.RollbackAsync(), Times.Once);
     }
