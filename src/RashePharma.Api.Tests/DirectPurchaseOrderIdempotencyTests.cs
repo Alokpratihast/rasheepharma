@@ -64,6 +64,45 @@ public sealed class DirectPurchaseOrderIdempotencyTests
     }
 
     [Fact]
+    public async Task CreateAsync_WhenConcurrentRequestWinsUniqueKeyRace_ReturnsCommittedOrder()
+    {
+        var harness = CreateHarness();
+        var committedOrder = new Order
+        {
+            Id = 456,
+            UserId = 42,
+            IdempotencyKey = "checkout-concurrent-retry",
+            IdempotencyRequestHash = RequestHash(10),
+            Status = "Pending"
+        };
+
+        harness.OrderRepository
+            .SetupSequence(repository => repository.GetByUserIdAndIdempotencyKeyAsync(
+                42, "checkout-concurrent-retry"))
+            .ReturnsAsync((Order?)null) // Initial lookup
+            .ReturnsAsync((Order?)null) // Lookup inside the transaction
+            .ReturnsAsync(committedOrder); // Another request committed first
+
+        // Models the unique database index rejecting the losing insert at SaveChanges.
+        harness.UnitOfWork
+            .Setup(unit => unit.SaveChangesAsync())
+            .ThrowsAsync(new Microsoft.EntityFrameworkCore.DbUpdateException(
+                "A concurrent request already inserted this idempotency key."));
+
+        var result = await harness.Service.CreateAsync(
+            42,
+            new CreateOrderDto { AddressId = 10 },
+            "checkout-concurrent-retry");
+
+        Assert.Equal(committedOrder.Id, result.Id);
+        Assert.Equal("Pending", result.Status);
+        Assert.Null(result.EnquiryId);
+        harness.OrderRepository.Verify(repository => repository.AddAsync(It.IsAny<Order>()), Times.Once);
+        harness.Transaction.Verify(transaction => transaction.RollbackAsync(), Times.Once);
+        harness.Transaction.Verify(transaction => transaction.CommitAsync(), Times.Never);
+    }
+
+    [Fact]
     public async Task CreateAsync_CreatesOrderAndRemovesOnlyTheCapturedCartRow()
     {
         var harness = CreateHarness();
