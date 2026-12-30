@@ -8,9 +8,15 @@ import type {
 const ORDER_ENDPOINT = "/Orders";
 
 export const orderService = {
-  async createOrder(data: CreateOrderRequest): Promise<Order> {
+  async createOrder(
+    data: CreateOrderRequest,
+    idempotencyKey: string,
+  ): Promise<Order> {
     return apiClient<Order>(ORDER_ENDPOINT, {
       method: "POST",
+      headers: {
+        "Idempotency-Key": idempotencyKey,
+      },
       body: JSON.stringify(data),
     });
   },
