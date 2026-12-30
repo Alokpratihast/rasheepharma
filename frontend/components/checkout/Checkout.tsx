@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Loader2, ShoppingBag } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -9,70 +9,61 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/providers/AuthProvider";
 
 import { cartService } from "@/services/cart.service";
-import { enquiryService } from "@/services/enquiry.service";
+import { orderService } from "@/services/order.service";
+import { paymentService } from "@/services/paymentService";
 
 import { CheckoutAddress } from "./CheckoutAddress";
 import { CheckoutSummary } from "./CheckoutSummary";
 
 import type { Cart } from "@/types/cart";
 
+const MINIMUM_DIRECT_ORDER_VALUE = 200;
+
 export function Checkout() {
   const router = useRouter();
-
-  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
 
   const [cart, setCart] = useState<Cart | null>(null);
   const [selectedAddressId, setSelectedAddressId] =
     useState<number | null>(null);
-
   const [isLoadingCart, setIsLoadingCart] = useState(true);
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
 
-  /**
-   * Keep this callback stable because CheckoutAddress
-   * uses it inside useEffect.
-   */
+  // Reuse the same key if the customer retries the same address/cart attempt.
+  // This prevents duplicate direct orders after a network or PayPal checkout error.
+  const idempotencyAttempt = useRef<{
+    addressId: number;
+    key: string;
+  } | null>(null);
+
   const handleAddressSelect = useCallback((addressId: number) => {
     setSelectedAddressId(addressId);
   }, []);
 
-  /**
-   * Load current user's cart.
-   */
   useEffect(() => {
     if (authLoading) return;
 
     if (!isAuthenticated) {
-      router.push(
-        `/login?redirect=${encodeURIComponent("/checkout")}`
-      );
+      router.push(`/login?redirect=${encodeURIComponent("/checkout")}`);
       return;
     }
 
     const loadCart = async () => {
       try {
         setIsLoadingCart(true);
-
         const data = await cartService.getCart();
-
         setCart(data);
       } catch (error) {
         console.error("Failed to load cart:", error);
-
-        toast.error(
-          "Unable to load your cart. Please try again."
-        );
+        toast.error("Unable to load your cart. Please try again.");
       } finally {
         setIsLoadingCart(false);
       }
     };
 
-    loadCart();
+    void loadCart();
   }, [authLoading, isAuthenticated, router]);
 
-  /**
-   * Submit a B2B enquiry. Admin approval and final pricing happen later.
-   */
   const handlePlaceOrder = async () => {
     if (!selectedAddressId) {
       toast.error("Please select a delivery address.");
@@ -84,39 +75,62 @@ export function Checkout() {
       return;
     }
 
+    if (cart.totalAmount < MINIMUM_DIRECT_ORDER_VALUE) {
+      toast.error("Direct purchase requires a minimum order value of $200 USD.");
+      return;
+    }
+
     try {
       setIsPlacingOrder(true);
 
-      const createdEnquiry = await enquiryService.create({
-        addressId: selectedAddressId,
-        customerName: [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim(),
-        email: user?.email ?? "",
-        phoneNumber: user?.phoneNumber ?? null,
-        country: user?.country ?? "India",
-        businessType: "B2B",
-        message: "Submitted from checkout.",
-        items: cart.items.map((item) => ({
-          productVariantId: item.productVariantId,
-          quantity: item.quantity,
-        })),
-      });
+      if (
+        !idempotencyAttempt.current ||
+        idempotencyAttempt.current.addressId !== selectedAddressId
+      ) {
+        idempotencyAttempt.current = {
+          addressId: selectedAddressId,
+          key: crypto.randomUUID(),
+        };
+      }
 
-      toast.success("Enquiry submitted. Our team will review your request and share the final quotation.");
-      router.push(`/enquiries/${createdEnquiry.id}`);
+      const order = await orderService.createOrder(
+        { addressId: selectedAddressId },
+        idempotencyAttempt.current.key,
+      );
+
+      const checkout = await paymentService.createPayPalOrder(order.id);
+
+      if (checkout.isPaid) {
+        router.push(`/orders/${encodeURIComponent(checkout.orderNumber || order.orderNumber)}`);
+        return;
+      }
+
+      if (!checkout.checkoutUrl) {
+        throw new Error("PayPal did not return a checkout link. Your order remains pending; please retry.");
+      }
+
+      const approvalUrl = new URL(checkout.checkoutUrl);
+      const isPayPalHost =
+        approvalUrl.hostname === "paypal.com" ||
+        approvalUrl.hostname.endsWith(".paypal.com");
+
+      if (approvalUrl.protocol !== "https:" || !isPayPalHost) {
+        throw new Error("PayPal returned an invalid checkout link. Please contact support.");
+      }
+
+      window.location.assign(approvalUrl.toString());
     } catch (error) {
-      console.error("Failed to submit enquiry:", error);
-
+      console.error("Failed to start direct purchase checkout:", error);
       toast.error(
-        "Unable to submit your enquiry. Please try again."
+        error instanceof Error
+          ? error.message
+          : "Unable to start checkout. Please try again.",
       );
     } finally {
       setIsPlacingOrder(false);
     }
   };
 
-  /**
-   * Authentication loading state.
-   */
   if (authLoading) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
@@ -128,9 +142,6 @@ export function Checkout() {
     );
   }
 
-  /**
-   * Cart loading state.
-   */
   if (isLoadingCart) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
@@ -142,9 +153,6 @@ export function Checkout() {
     );
   }
 
-  /**
-   * Empty / unavailable cart.
-   */
   if (!cart || cart.items.length === 0) {
     return (
       <div className="mx-auto max-w-xl rounded-2xl border border-[#e5e8e7] bg-white p-8 text-center sm:p-10">
@@ -157,8 +165,7 @@ export function Checkout() {
         </h1>
 
         <p className="mt-2 text-sm leading-6 text-[#777]">
-          Add some products to your cart before proceeding
-          to checkout.
+          Add some products to your cart before proceeding to checkout.
         </p>
 
         <Button
@@ -174,43 +181,35 @@ export function Checkout() {
 
   return (
     <div>
-      {/* Header */}
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-[#1B2A4A] sm:text-3xl">
           Checkout
         </h1>
-
         <p className="mt-2 text-sm text-[#777] sm:text-base">
-          Confirm your delivery address and review your order.
+          Confirm your delivery address and review your direct purchase.
         </p>
       </div>
 
-      {/* Checkout Grid */}
       <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
-        {/* Left */}
         <div className="space-y-6">
           <CheckoutAddress
             selectedAddressId={selectedAddressId}
             onAddressSelect={handleAddressSelect}
           />
 
-          {/* Information */}
           <div className="flex gap-3 rounded-xl border border-[#e5e8e7] bg-[#FAFAFA] p-4">
             <AlertCircle className="mt-0.5 size-5 shrink-0 text-[#3E8F96]" />
-
             <div>
               <p className="text-sm font-semibold text-[#1B2A4A]">
-                Order information
+                Direct purchase
               </p>
-
               <p className="mt-1 text-xs leading-5 text-[#777]">
-                Your request will be sent to our team with the selected delivery address. Final quantity and pricing will be confirmed after review.
+                Your order will be created as payment pending. You will be redirected to PayPal to complete payment. No enquiry or quotation approval is required.
               </p>
             </div>
           </div>
         </div>
 
-        {/* Right */}
         <div className="lg:sticky lg:top-24 lg:self-start">
           <CheckoutSummary
             cart={cart}
