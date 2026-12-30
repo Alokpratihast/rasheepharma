@@ -103,6 +103,41 @@ public sealed class DirectPurchaseOrderIdempotencyTests
     }
 
     [Fact]
+    public async Task CreateAsync_WhenConcurrentWinnerUsedSameKeyWithDifferentPayload_RejectsRequest()
+    {
+        var harness = CreateHarness();
+        var committedOrder = new Order
+        {
+            Id = 457,
+            UserId = 42,
+            IdempotencyKey = "checkout-concurrent-conflict",
+            IdempotencyRequestHash = RequestHash(10),
+            Status = "Pending"
+        };
+
+        harness.OrderRepository
+            .SetupSequence(repository => repository.GetByUserIdAndIdempotencyKeyAsync(
+                42, "checkout-concurrent-conflict"))
+            .ReturnsAsync((Order?)null)
+            .ReturnsAsync((Order?)null)
+            .ReturnsAsync(committedOrder);
+
+        harness.UnitOfWork
+            .Setup(unit => unit.SaveChangesAsync())
+            .ThrowsAsync(new Microsoft.EntityFrameworkCore.DbUpdateException(
+                "A concurrent request already inserted this idempotency key."));
+
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
+            harness.Service.CreateAsync(
+                42,
+                new CreateOrderDto { AddressId = 11 },
+                "checkout-concurrent-conflict"));
+
+        harness.Transaction.Verify(transaction => transaction.RollbackAsync(), Times.Once);
+        harness.Transaction.Verify(transaction => transaction.CommitAsync(), Times.Never);
+    }
+
+    [Fact]
     public async Task CreateAsync_CreatesOrderAndRemovesOnlyTheCapturedCartRow()
     {
         var harness = CreateHarness();
