@@ -67,6 +67,38 @@ public sealed class DirectPurchaseOrderIdempotencyTests
     public async Task CreateAsync_WhenConcurrentRequestWinsUniqueKeyRace_ReturnsCommittedOrder()
     {
         var harness = CreateHarness();
+        harness.CartRepository
+            .Setup(repository => repository.GetByUserIdAsync(42))
+            .ReturnsAsync(new Cart
+            {
+                Id = 7,
+                UserId = 42,
+                Items = [new CartItem { Id = 77, CartId = 7, ProductVariantId = 55, Quantity = 2 }]
+            });
+        harness.AddressRepository
+            .Setup(repository => repository.GetByIdAsync(It.IsAny<int>()))
+            .ReturnsAsync((int addressId) => new Address
+            {
+                Id = addressId,
+                UserId = 42,
+                AddressLine1 = "10 Test Street",
+                City = "Bhopal",
+                PostalCode = "462001",
+                Country = "India"
+            });
+        harness.VariantRepository
+            .Setup(repository => repository.GetByIdAsync(55))
+            .ReturnsAsync(new ProductVariant
+            {
+                Id = 55,
+                IsActive = true,
+                StockQuantity = 10,
+                Price = 100m,
+                Strength = "500 mg",
+                PackSize = "10 tablets",
+                Product = new Product { Id = 5, Name = "Test Product", IsActive = true }
+            });
+
         var committedOrder = new Order
         {
             Id = 456,
@@ -106,6 +138,38 @@ public sealed class DirectPurchaseOrderIdempotencyTests
     public async Task CreateAsync_WhenConcurrentWinnerUsedSameKeyWithDifferentPayload_RejectsRequest()
     {
         var harness = CreateHarness();
+        harness.CartRepository
+            .Setup(repository => repository.GetByUserIdAsync(42))
+            .ReturnsAsync(new Cart
+            {
+                Id = 7,
+                UserId = 42,
+                Items = [new CartItem { Id = 77, CartId = 7, ProductVariantId = 55, Quantity = 2 }]
+            });
+        harness.AddressRepository
+            .Setup(repository => repository.GetByIdAsync(It.IsAny<int>()))
+            .ReturnsAsync((int addressId) => new Address
+            {
+                Id = addressId,
+                UserId = 42,
+                AddressLine1 = "10 Test Street",
+                City = "Bhopal",
+                PostalCode = "462001",
+                Country = "India"
+            });
+        harness.VariantRepository
+            .Setup(repository => repository.GetByIdAsync(55))
+            .ReturnsAsync(new ProductVariant
+            {
+                Id = 55,
+                IsActive = true,
+                StockQuantity = 10,
+                Price = 100m,
+                Strength = "500 mg",
+                PackSize = "10 tablets",
+                Product = new Product { Id = 5, Name = "Test Product", IsActive = true }
+            });
+
         var committedOrder = new Order
         {
             Id = 457,
