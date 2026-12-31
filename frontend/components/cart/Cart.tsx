@@ -11,6 +11,7 @@ import { CartItem } from "@/components/cart/CartItem";
 import { CartSummary } from "@/components/cart/CartSummary";
 import { cartService } from "@/services/cart.service";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { toast } from "sonner";
 
 import type { Cart as CartType } from "@/types/cart";
 
@@ -117,6 +118,7 @@ export function Cart() {
         );
 
       setCart(updatedCart);
+      toast.success("Cart quantity updated.");
     } catch (error) {
       const message =
         error instanceof Error
@@ -146,6 +148,7 @@ export function Cart() {
         await cartService.getCart();
 
       setCart(updatedCart);
+      toast.success("Item removed from cart.");
     } catch (error) {
       const message =
         error instanceof Error
