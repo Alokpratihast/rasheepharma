@@ -553,6 +553,7 @@ builder.Services.AddScoped<
     EnquiryRepository>();
 
 builder.Services.AddScoped<ICustomerEnquiryReadRepository, CustomerEnquiryReadRepository>();
+builder.Services.AddScoped<ICustomerDetailsRepository, CustomerDetailsRepository>();
 
 builder.Services.AddScoped<
     IQuotationRepository,
@@ -708,6 +709,7 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<
     IAdminService,
     AdminService>();
+builder.Services.AddScoped<ICustomerDetailsService, CustomerDetailsService>();
 
 builder.Services.AddScoped<
     IPaymentRepository,
