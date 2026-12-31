@@ -124,7 +124,6 @@ export function Header() {
   /* ---------- cart count ---------- */
   useEffect(() => {
     if (authLoading || !isAuthenticated) {
-      setCartItemCount(0);
       return;
     }
 
@@ -308,7 +307,7 @@ export function Header() {
                     className="relative flex size-9 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-primary-light hover:text-primary"
                   >
                     <ShoppingCart className="size-[18px]" />
-                    {cartItemCount > 0 && <span className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-4 text-white">{cartItemCount > 99 ? "99+" : cartItemCount}</span>}
+                    {!authLoading && isAuthenticated && cartItemCount > 0 && <span className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-4 text-white">{cartItemCount > 99 ? "99+" : cartItemCount}</span>}
                   </Link>
 
                   <Button
@@ -330,7 +329,7 @@ export function Header() {
                   className="flex size-9 items-center justify-center rounded-full text-foreground/80"
                 >
                   <ShoppingCart className="size-5" />
-                  {cartItemCount > 0 && <span className="absolute right-0 top-0 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-4 text-white">{cartItemCount > 99 ? "99+" : cartItemCount}</span>}
+                  {!authLoading && isAuthenticated && cartItemCount > 0 && <span className="absolute right-0 top-0 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-4 text-white">{cartItemCount > 99 ? "99+" : cartItemCount}</span>}
                 </Link>
 
                 <Button
