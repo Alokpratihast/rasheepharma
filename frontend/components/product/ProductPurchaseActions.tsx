@@ -145,8 +145,13 @@ export function ProductPurchaseActions({
         quantity: parsedQuantity,
       });
 
-      toast.success("Product added to cart.");
-      router.push("/cart");
+      toast.success("Added to cart", {
+        description: "Your product is in the cart and ready for checkout.",
+        action: {
+          label: "View Cart",
+          onClick: () => router.push("/cart"),
+        },
+      });
     } catch (error) {
       console.error("Add to cart failed:", error);
       toast.error("Unable to add product to cart. Please try again.");
