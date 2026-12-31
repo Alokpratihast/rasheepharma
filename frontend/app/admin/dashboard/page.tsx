@@ -55,9 +55,9 @@ export default function AdminPage() {
     { title: "Products", value: dashboard.totalProducts, detail: "All products in your catalogue", icon: Package },
     { title: "Featured products", value: dashboard.featuredProducts, detail: "Highlighted on the website", icon: Star },
     { title: "Categories", value: dashboard.totalCategories, detail: "Product groups and subgroups", icon: Boxes },
-    { title: "Pending enquiries", value: dashboard.pendingEnquiries, detail: "Waiting for your response", icon: Clock3, highlighted: dashboard.pendingEnquiries > 0 },
+    { title: "Pending enquiries", value: dashboard.pendingEnquiries, detail: "Waiting for your response · Review enquiries", icon: Clock3, highlighted: dashboard.pendingEnquiries > 0 },
     { title: "Total enquiries", value: dashboard.totalEnquiries, detail: "Customer and business enquiries", icon: MessageSquareText },
-    { title: "Orders", value: dashboard.totalOrders, detail: "Orders received", icon: ShoppingBag },
+    { title: "Orders", value: dashboard.totalOrders, detail: "Orders received · Manage orders", icon: ShoppingBag },
     { title: "Total users", value: dashboard.totalUsers, detail: "Registered customer accounts", icon: UsersRound },
     { title: "Active users", value: dashboard.activeUsers, detail: `Of ${dashboard.totalUsers} registered users`, icon: UsersRound },
   ] : [];
@@ -82,11 +82,15 @@ export default function AdminPage() {
               <h2 id="overview-heading" className="text-xl font-bold text-[#1B2A4A]">Store overview</h2>
               <p className="mt-1 text-sm text-slate-500">Key numbers to help you decide what to do next.</p>
             </div>
-            {!loading && !error && (
-              <button type="button" onClick={() => setReloadKey((value) => value + 1)} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50">
-                <RefreshCw aria-hidden="true" className="size-4" /> Refresh
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setReloadKey((value) => value + 1)}
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+            >
+              <RefreshCw aria-hidden="true" className={`size-4 ${loading ? "animate-spin" : ""}`} />
+              {loading ? "Refreshing…" : "Refresh"}
+            </button>
           </div>
 
           {loading && (
@@ -118,11 +122,27 @@ export default function AdminPage() {
             <h2 id="shortcuts-heading" className="text-xl font-bold text-[#1B2A4A]">Quick actions</h2>
             <p className="mt-1 text-sm text-slate-500">Go straight to a common task.</p>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             <QuickAction href="/admin/products/new" title="Add a product" description="Create a listing and add its variants and images." icon={Package} />
             <QuickAction href="/admin/bulk-upload" title="Bulk upload" description="Import several products from an Excel workbook." icon={FileSpreadsheet} />
             <QuickAction href="/admin/categories/new" title="Add a category" description="Organise products into a category or subcategory." icon={Boxes} />
             <QuickAction href="/admin/blog/new" title="Write an article" description="Create a draft for the public blog." icon={BookOpen} />
+            <QuickAction href="/admin/enquiries" title="Review enquiries" description="Open customer enquiries and follow up on pending requests." icon={MessageSquareText} />
+            <QuickAction href="/admin/orders" title="Manage orders" description="Review received orders and check their current status." icon={ShoppingBag} />
+          </div>
+        </section>
+
+        <section aria-label="Dashboard guidance" className="mt-8 rounded-2xl border border-emerald-100 bg-emerald-50/70 p-4 sm:p-5">
+          <div className="flex items-start gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#00856b]">
+              <Clock3 aria-hidden="true" className="size-5" />
+            </span>
+            <div>
+              <h2 className="text-sm font-semibold text-[#1B2A4A]">Start with work that needs attention</h2>
+              <p className="mt-1 text-sm leading-5 text-slate-600">
+                Check pending enquiries first, then review orders. Use the overview cards to keep track of your store totals.
+              </p>
+            </div>
           </div>
         </section>
       </div>
