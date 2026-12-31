@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Plus, Send, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import type { Country } from "react-phone-number-input";
 
 import { Button } from "@/components/ui/button";
@@ -372,11 +373,12 @@ function EnquiryFormContent({
         token,
       );
 
-      setSuccess(
-        enquiry.enquiryNumber
-          ? `Your enquiry has been submitted successfully. Enquiry No: ${enquiry.enquiryNumber}`
-          : "Your enquiry has been submitted successfully. Our team will get back to you soon.",
-      );
+      const successMessage = enquiry.enquiryNumber
+        ? `Enquiry ${enquiry.enquiryNumber} submitted successfully.`
+        : "Your enquiry has been submitted successfully. Our team will get back to you soon.";
+      setSuccess(successMessage);
+      toast.success("Enquiry submitted", { description: successMessage });
+      window.dispatchEvent(new Event("enquiry:created"));
       setCustomerName("");
       setEmail("");
       setPhoneNumber(undefined);

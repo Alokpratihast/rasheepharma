@@ -33,6 +33,7 @@ import { productService } from "@/services/product.service";
 import { categoryService } from "@/services/category.service";
 import { siteConfig } from "@/lib/site";
 import { cn } from "@/lib/utils";
+import { cartService } from "@/services/cart.service";
 
 import type { ProductList } from "@/types/product";
 import type { Category } from "@/types/category";
@@ -67,6 +68,7 @@ export function Header() {
   const [enquiryOpen, setEnquiryOpen] = useState(false);
   const [products, setProducts] = useState<ProductList[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [cartItemCount, setCartItemCount] = useState(0);
 
   const progressRef = useRef<HTMLDivElement>(null);
 
@@ -118,6 +120,30 @@ export function Header() {
       router.replace("/", { scroll: false });
     }
   }, [searchParams, isAuthenticated, authLoading, router]);
+
+  /* ---------- cart count ---------- */
+  useEffect(() => {
+    if (authLoading || !isAuthenticated) {
+      return;
+    }
+
+    let active = true;
+    const refreshCartCount = async () => {
+      try {
+        const cart = await cartService.getCart();
+        if (active) setCartItemCount(cart.items.reduce((total, item) => total + item.quantity, 0));
+      } catch {
+        if (active) setCartItemCount(0);
+      }
+    };
+
+    void refreshCartCount();
+    window.addEventListener("cart:updated", refreshCartCount);
+    return () => {
+      active = false;
+      window.removeEventListener("cart:updated", refreshCartCount);
+    };
+  }, [authLoading, isAuthenticated]);
 
   /* ---------- search data ---------- */
   useEffect(() => {
@@ -278,9 +304,10 @@ export function Header() {
                   <Link
                     href="/cart"
                     aria-label="Shopping cart"
-                    className="flex size-9 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-primary-light hover:text-primary"
+                    className="relative flex size-9 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-primary-light hover:text-primary"
                   >
                     <ShoppingCart className="size-[18px]" />
+                    {!authLoading && isAuthenticated && cartItemCount > 0 && <span className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-4 text-white">{cartItemCount > 99 ? "99+" : cartItemCount}</span>}
                   </Link>
 
                   <Button
@@ -302,6 +329,7 @@ export function Header() {
                   className="flex size-9 items-center justify-center rounded-full text-foreground/80"
                 >
                   <ShoppingCart className="size-5" />
+                  {!authLoading && isAuthenticated && cartItemCount > 0 && <span className="absolute right-0 top-0 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-4 text-white">{cartItemCount > 99 ? "99+" : cartItemCount}</span>}
                 </Link>
 
                 <Button
@@ -409,7 +437,7 @@ export function Header() {
                 <X className="size-5" />
               </button>
 
-              <EnquiryForm />
+              <EnquiryForm onSuccess={() => setEnquiryOpen(false)} />
             </div>
           </div>
         </div>

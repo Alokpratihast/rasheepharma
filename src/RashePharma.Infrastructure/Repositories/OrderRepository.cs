@@ -72,6 +72,18 @@ public class OrderRepository : IOrderRepository
             .FirstOrDefaultAsync(o => o.EnquiryId == enquiryId);
     }
 
+    public async Task<Order?> GetByUserIdAndIdempotencyKeyAsync(int userId, string idempotencyKey)
+    {
+        return await _context.Orders
+            .AsNoTracking()
+            .Include(o => o.Items)
+            .Include(o => o.StatusHistory)
+            .FirstOrDefaultAsync(o =>
+                o.UserId == userId &&
+                o.EnquiryId == null &&
+                o.IdempotencyKey == idempotencyKey);
+    }
+
     public async Task<Order?> GetByOrderNumberAsync(string orderNumber)
     {
         return await _context.Orders

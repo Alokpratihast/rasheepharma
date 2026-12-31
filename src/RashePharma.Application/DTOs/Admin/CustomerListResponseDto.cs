@@ -1,0 +1,2 @@
+namespace RashePharma.Application.DTOs.Admin;
+public sealed class CustomerListResponseDto { public IReadOnlyList<CustomerListItemDto> Items{get;set;}=[]; public int Page{get;set;} public int PageSize{get;set;} public int TotalCount{get;set;} public int TotalPages=>(int)Math.Ceiling(TotalCount/(double)PageSize); }

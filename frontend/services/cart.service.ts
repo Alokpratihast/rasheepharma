@@ -7,6 +7,12 @@ import type {
 
 const CART_ENDPOINT = "/Cart";
 
+function notifyCartUpdated() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("cart:updated"));
+  }
+}
+
 export const cartService = {
   // =========================================================
   // GET CURRENT USER CART
@@ -36,7 +42,10 @@ export const cartService = {
         method: "POST",
         body: JSON.stringify(data),
       },
-    );
+    ).then((cart) => {
+      notifyCartUpdated();
+      return cart;
+    });
   },
 
   // =========================================================
@@ -53,7 +62,10 @@ export const cartService = {
       {
         method: "PUT",
       },
-    );
+    ).then((cart) => {
+      notifyCartUpdated();
+      return cart;
+    });
   },
 
   // =========================================================
@@ -70,5 +82,6 @@ export const cartService = {
         method: "DELETE",
       },
     );
+    notifyCartUpdated();
   },
 };

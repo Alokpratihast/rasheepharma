@@ -12,13 +12,14 @@ interface CheckoutSummaryProps {
   disabled?: boolean;
 }
 
+const MINIMUM_DIRECT_ORDER_VALUE = 200;
+
 export function CheckoutSummary({
   cart,
   onPlaceOrder,
   isPlacingOrder,
   disabled = false,
 }: CheckoutSummaryProps) {
-
   const formatUsd = (amount: number) =>
     new Intl.NumberFormat("en-US", {
       style: "currency",
@@ -26,6 +27,8 @@ export function CheckoutSummary({
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(amount);
+
+  const isBelowMinimum = cart.totalAmount < MINIMUM_DIRECT_ORDER_VALUE;
 
   return (
     <section className="rounded-2xl border border-[#e5e8e7] bg-white p-5 sm:p-6">
@@ -38,9 +41,8 @@ export function CheckoutSummary({
           <h2 className="text-lg font-bold text-[#1B2A4A]">
             Order Summary
           </h2>
-
           <p className="mt-1 text-sm text-[#777]">
-            Review your requested items before submitting an enquiry.
+            Review your items before paying securely with PayPal.
           </p>
         </div>
       </div>
@@ -58,9 +60,7 @@ export function CheckoutSummary({
 
               {(item.strength || item.packSize) && (
                 <p className="mt-1 text-xs text-[#777]">
-                  {[item.strength, item.packSize]
-                    .filter(Boolean)
-                    .join(" • ")}
+                  {[item.strength, item.packSize].filter(Boolean).join(" • ")}
                 </p>
               )}
 
@@ -71,10 +71,7 @@ export function CheckoutSummary({
                     {item.quantity}
                   </span>
                 </span>
-
-                <span>
-                  {formatUsd(item.unitPrice)} / unit
-                </span>
+                <span>{formatUsd(item.unitPrice)} / unit</span>
               </div>
             </div>
 
@@ -96,47 +93,49 @@ export function CheckoutSummary({
         <div className="mt-2 flex items-center justify-between text-sm text-[#666]">
           <span>Total Quantity</span>
           <span>
-            {cart.items.reduce(
-              (total, item) => total + item.quantity,
-              0
-            )}
+            {cart.items.reduce((total, item) => total + item.quantity, 0)}
           </span>
         </div>
 
         <div className="mt-4 flex items-center justify-between border-t border-[#e5e8e7] pt-4">
           <span className="font-semibold text-[#1B2A4A]">
-            Estimated Cart Value
+            Order Total
           </span>
-
           <span className="text-xl font-bold text-[#F5821F]">
             {formatUsd(cart.totalAmount)}
           </span>
         </div>
       </div>
 
+      {isBelowMinimum && (
+        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+          Direct purchase requires a minimum order value of $200 USD. Add{" "}
+          {formatUsd(MINIMUM_DIRECT_ORDER_VALUE - cart.totalAmount)} more to continue.
+        </p>
+      )}
+
       <Button
         type="button"
         size="lg"
         onClick={onPlaceOrder}
-        disabled={
-          disabled ||
-          isPlacingOrder
-        }
+        disabled={disabled || isPlacingOrder || isBelowMinimum}
         className="mt-6 h-12 w-full rounded-lg bg-[#F5821F] text-white hover:bg-[#df7115]"
       >
         {isPlacingOrder ? (
           <>
             <Loader2 className="mr-2 size-5 animate-spin" />
-            Submitting Enquiry...
+            Preparing PayPal Checkout...
           </>
         ) : (
-          "Submit Enquiry"
+          "Proceed to PayPal"
         )}
       </Button>
 
-      <p className="mt-2 text-center text-xs text-[#888]">Indicative value only. Final quantity and pricing will be confirmed by our team.</p>
+      <p className="mt-2 text-center text-xs text-[#888]">
+        Your order is created as pending and becomes paid only after PayPal payment is verified.
+      </p>
       <p className="mt-3 text-center text-xs text-[#888]">
-        By submitting, you confirm that the selected delivery address is correct. No payment is collected at this stage.
+        By proceeding, you confirm that the selected delivery address is correct.
       </p>
     </section>
   );
