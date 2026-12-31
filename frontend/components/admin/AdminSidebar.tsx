@@ -13,6 +13,7 @@ import {
   Package,
   ShoppingCart,
   Users,
+  ContactRound,
   Globe,
   MapPin,
   Handshake,
@@ -67,6 +68,11 @@ const menuItems = [
     label: "Users",
     href: "/admin/users",
     icon: Users,
+  },
+  {
+    label: "Customer Details",
+    href: "/admin/customers",
+    icon: ContactRound,
   },
   {
     label: "Website Content",
