@@ -161,6 +161,16 @@ export function MyEnquiries() {
   const [reloadVersion, setReloadVersion] = useState(0);
 
   useEffect(() => {
+    const handleEnquiryCreated = () => {
+      setLoading(true);
+      setReloadVersion((current) => current + 1);
+      toast.success("Your enquiries have been refreshed.");
+    };
+    window.addEventListener("enquiry:created", handleEnquiryCreated);
+    return () => window.removeEventListener("enquiry:created", handleEnquiryCreated);
+  }, []);
+
+  useEffect(() => {
     if (authLoading || !isAuthenticated) return;
 
     let active = true;

@@ -1,5 +1,6 @@
 import { AdminGuard } from "@/components/auth/AdminGuard";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
+import { AdminBackButton } from "@/components/admin/AdminBackButton";
 import { Toaster } from "sonner";
 
 export default function AdminLayout({
@@ -14,6 +15,7 @@ export default function AdminLayout({
         <Toaster position="top-right" richColors closeButton />
 
         <main className="min-h-screen pt-14 lg:pl-64 lg:pt-0">
+          <AdminBackButton />
           {children}
         </main>
       </div>

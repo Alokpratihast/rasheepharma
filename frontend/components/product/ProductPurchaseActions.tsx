@@ -145,8 +145,13 @@ export function ProductPurchaseActions({
         quantity: parsedQuantity,
       });
 
-      toast.success("Product added to cart.");
-      router.push("/cart");
+      toast.success("Added to cart", {
+        description: "Your product is in the cart and ready for checkout.",
+        action: {
+          label: "View Cart",
+          onClick: () => router.push("/cart"),
+        },
+      });
     } catch (error) {
       console.error("Add to cart failed:", error);
       toast.error("Unable to add product to cart. Please try again.");
@@ -247,12 +252,12 @@ export function ProductPurchaseActions({
             <div>
               <p className="mb-2 text-sm font-bold text-foreground">Quantity</p>
 
-              <div className="flex h-12 items-center rounded-full border border-border bg-background p-1">
+              <div className="inline-flex h-14 items-center gap-1 rounded-full border border-border bg-background p-1.5 shadow-sm">
                 <button
                   type="button"
                   onClick={decreaseQuantity}
                   disabled={quantity <= 1 || isAdding}
-                  className="flex size-10 items-center justify-center rounded-full text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex size-10 shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label="Decrease quantity"
                 >
                   <Minus className="size-4" />
@@ -262,7 +267,7 @@ export function ProductPurchaseActions({
                   type="text"
                   inputMode="numeric"
                   pattern="[0-9]*"
-                  aria-label="Order quantity"
+                  aria-label="Order quantity — type a number"
                   aria-describedby="quantity-help"
                   value={quantityInput}
                   onChange={(event) => handleQuantityChange(event.target.value)}
@@ -273,7 +278,7 @@ export function ProductPurchaseActions({
                     }
                   }}
                   disabled={isAdding}
-                  className="h-10 w-16 rounded-lg bg-transparent text-center text-sm font-bold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="h-11 w-[4.5rem] rounded-xl border-2 border-primary/50 bg-primary/5 px-2 text-center text-base font-extrabold tabular-nums text-foreground shadow-inner outline-none transition-all placeholder:text-muted-foreground hover:border-primary focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/15 disabled:opacity-60"
                 />
 
                 <button
@@ -282,7 +287,7 @@ export function ProductPurchaseActions({
                   disabled={
                     quantity >= selectedVariant.stockQuantity || isAdding
                   }
-                  className="flex size-10 items-center justify-center rounded-full text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex size-10 shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label="Increase quantity"
                 >
                   <Plus className="size-4" />
@@ -299,7 +304,7 @@ export function ProductPurchaseActions({
                 )}
               >
                 {isQuantityInputValid
-                  ? `Enter a whole number up to ${selectedVariant.stockQuantity} in stock.`
+                  ? `Type quantity or use + / − · Maximum ${selectedVariant.stockQuantity} in stock.`
                   : `Enter a whole number from 1 to ${selectedVariant.stockQuantity}.`}
               </p>
             </div>
