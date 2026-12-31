@@ -42,3 +42,6 @@ full-source-debug.txtstripe
 deploy/vps/.env
 deploy/vps/uploads/
 /artifacts/
+# Local runtime uploads
+/uploads/
+
