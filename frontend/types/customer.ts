@@ -1,0 +1,11 @@
+export interface CustomerListItem{id:number;name:string;email:string;phoneNumber:string|null;role:string;isActive:boolean;registeredAt:string}
+export interface CustomerListResponse{items:CustomerListItem[];page:number;pageSize:number;totalCount:number;totalPages:number}
+export interface CustomerAddress{id:number;addressLine1:string;addressLine2:string|null;city:string;state:string|null;postalCode:string;country:string;addressType:string|null;isDefault:boolean}
+export interface CustomerOrderItem{productName:string;strength:string|null;packSize:string|null;quantity:number;unitPrice:number}
+export interface CustomerPayment{id:number;amount:number;currency:string;status:string;paymentMethod:string|null;providerReference:string|null;createdAt:string}
+export interface CustomerOrder{id:number;orderNumber:string;totalAmount:number;currency:string;status:string;createdAt:string;items:CustomerOrderItem[];payments:CustomerPayment[]}
+export interface CustomerEnquiryItem{productName:string;strength:string|null;packSize:string|null;quantity:number}
+export interface CustomerEnquiry{id:number;enquiryNumber:string;status:string;createdAt:string;items:CustomerEnquiryItem[]}
+export interface CustomerQuotationItem{productName:string;strength:string|null;packSize:string|null;quantity:number;unitPrice:number;totalPrice:number}
+export interface CustomerQuotation{id:number;quoteNumber:string;enquiryId:number;totalAmount:number;currency:string;status:string;validUntil:string;createdAt:string;items:CustomerQuotationItem[]}
+export interface CustomerDetails{customer:CustomerListItem;addresses:CustomerAddress[];orders:CustomerOrder[];enquiries:CustomerEnquiry[];quotations:CustomerQuotation[]}
